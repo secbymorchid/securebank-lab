@@ -1,0 +1,44 @@
+=============================================================================
+Notes: Concurrent Audit Insert Race Condition on chain_seq / previous_hash
+=============================================================================
+
+Symptom observed during two-session psql stress test:
+----------------------------------------------------
+When Session A (`svc_api` updating banking.client) and Session B (`svc_iam`
+recording a login session) fired `audit.fn_log_dml_change()` at roughly the
+same millisecond before either transaction committed:
+
+  1. Both sessions entered BEFORE INSERT trigger `audit.fn_chain_audit_log()`.
+  2. Under READ COMMITTED, Session B could not see Session A's uncommitted row.
+  3. Both sessions computed:
+       chain_seq = MAX(chain_seq) + 1   --> e.g. both got chain_seq = 14
+       previous_hash = tip.enc_log_hash --> both chained off log_id = 13!
+
+Before adding UNIQUE constraints, this silently created a FORK in the ledger
+(two rows with chain_seq=14 and identical previous_hash), breaking
+`audit.fn_verify_audit_chain()` on the next verification run:
+
+  Session A: log_id=14, chain_seq=14, prev=<hash_13>, hash=<hash_14a>
+  Session B: log_id=15, chain_seq=14, prev=<hash_13>, hash=<hash_14b>
+
+  psql> SELECT * FROM audit.fn_verify_audit_chain();
+   is_valid | checked_rows | first_broken_log_id | failure_reason
+  ----------+--------------+---------------------+-------------------------------------------------
+   f        |           15 |                  15 | Non-contiguous chain_seq at log_id=15: expected=15, got=14
+
+After adding `uq_audit_log_chain_seq` and `uq_audit_log_previous_hash`,
+Session B failed loudly with `23505 duplicate key value violates unique constraint`
+instead of forking, which confirmed the race condition.
+
+Root-cause fix (03_database_core/07_hmac_audit_chain.sql):
+----------------------------------------------------------
+Added a transaction-scoped advisory lock at the top of `audit.fn_chain_audit_log()`
+(and `audit.fn_create_audit_checkpoint()`):
+
+  PERFORM pg_advisory_xact_lock(772819401234567890);
+
+Why `pg_advisory_xact_lock` (not `LOCK TABLE` or `SERIALIZABLE`):
+  - Doesn't block concurrent `SELECT` queries from `svc_soc` (`v_soc_audit_feed`).
+  - Automatically releases on `COMMIT` or `ROLLBACK` (safe with PgBouncer / exceptions).
+  - Serializes only ledger tip computation (`chain_seq` + `previous_hash`), so
+    Session B waits for Session A to commit, then reads Session A's committed tip.
