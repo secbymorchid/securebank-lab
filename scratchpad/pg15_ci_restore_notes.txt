@@ -1,0 +1,28 @@
+=============================================================================
+Troubleshooting Note: pg_dump v17 vs PostgreSQL 15 Server in GitHub Actions
+=============================================================================
+
+Context:
+--------
+GitHub Actions `ubuntu-latest` (Ubuntu 24.04) ships newer PostgreSQL client
+binaries in default apt / runner images (pg_dump 16/17), while the `live-db-runtime`
+service container intentionally runs `postgres:15` to match our target stack.
+
+Failure encountered in `backup_restore_drill.sh`:
+-------------------------------------------------
+`pg_dump -Fc` succeeded using the runner's newer `pg_dump`, which emitted:
+  SET transaction_timeout = 0;
+
+When `pg_restore` ran against the `postgres:15` container:
+  pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter "transaction_timeout"
+  Command was: SET transaction_timeout = 0;
+
+(`transaction_timeout` was only introduced in PostgreSQL 17.)
+
+Fix applied in `.github/workflows/securebank-ci.yml`:
+---------------------------------------------------
+1. Add the official PGDG apt repository and install `postgresql-client-15`
+   explicitly when `/usr/lib/postgresql/15/bin/pg_dump` is missing.
+2. Prepend `/usr/lib/postgresql/15/bin` to `${GITHUB_PATH}` so `psql`, `pg_dump`,
+   `pg_restore`, `createdb`, and `dropdb` all resolve to v15.x before
+   `backup_restore_drill.sh` runs.

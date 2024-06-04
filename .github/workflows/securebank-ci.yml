@@ -1,0 +1,231 @@
+name: SecureBank CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  static-and-dryrun:
+    name: Shell, Python & Dry-Run Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Phase 4 & Phase 5 static & dry-run suite
+        run: bash 05_ops_automation/run_ci_checks.sh
+
+      - name: Run Phase 7 service-integration static & dry-run suite
+        run: bash 07_app_services/verify_integration.sh
+
+      - name: Lint all shell scripts with shellcheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+          find 04_host_hardening 05_ops_automation 06_grc_compliance 07_app_services \
+            -maxdepth 1 -name '*.sh' -size +0c -print0 | xargs -0 shellcheck
+
+  live-db-runtime:
+    name: Live PostgreSQL 15 Runtime Suite
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_DB: securebank
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ${{ format('ci-ephemeral-{0}-{1}', github.run_id, github.run_attempt) }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d securebank"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PostgreSQL 15 client tools & psycopg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq curl ca-certificates gnupg lsb-release
+          if [[ ! -x /usr/lib/postgresql/15/bin/pg_dump ]]; then
+            sudo install -d /etc/apt/keyrings
+            curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /etc/apt/keyrings/postgresql.gpg
+            echo "deb [signed-by=/etc/apt/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client-15
+          fi
+          echo "/usr/lib/postgresql/15/bin" >> "${GITHUB_PATH}"
+          /usr/lib/postgresql/15/bin/pg_dump --version
+          python3 -m pip install --quiet "psycopg[binary]"
+
+      - name: Generate ephemeral CI-only secrets & connection environment
+        run: |
+          set -euo pipefail
+          for var in SB_PW_SVC_API SB_PW_SVC_IAM SB_PW_SVC_BRANCH SB_PW_SVC_SOC SB_PW_SVC_AUDIT; do
+            val="$(openssl rand -hex 24)"
+            echo "::add-mask::${val}"
+            echo "${var}=${val}" >> "${GITHUB_ENV}"
+          done
+          for var in SB_BANKING_DEK SB_IAM_DEK SB_AUDIT_HMAC_KEY; do
+            val="$(openssl rand -hex 32)"
+            echo "::add-mask::${val}"
+            echo "${var}=${val}" >> "${GITHUB_ENV}"
+          done
+          {
+            echo "PGHOST=127.0.0.1"
+            echo "PGPORT=5432"
+            echo "PGDATABASE=securebank"
+            echo "PGUSER=postgres"
+          } >> "${GITHUB_ENV}"
+
+      - name: Deploy Phase 3 controls & run 30-test suite (Pass 1 & Pass 2)
+        env:
+          PGPASSWORD: ${{ format('ci-ephemeral-{0}-{1}', github.run_id, github.run_attempt) }}
+        run: |
+          psql -v ON_ERROR_STOP=1 -f 03_database_core/00_deploy_all.sql
+          psql -v ON_ERROR_STOP=1 -f 03_database_core/00_deploy_all.sql
+
+      - name: Provision ephemeral service role passwords & verify TCP roles
+        env:
+          PGPASSWORD: ${{ format('ci-ephemeral-{0}-{1}', github.run_id, github.run_attempt) }}
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 \
+            -v pw_api="${SB_PW_SVC_API}" \
+            -v pw_iam="${SB_PW_SVC_IAM}" \
+            -v pw_branch="${SB_PW_SVC_BRANCH}" \
+            -v pw_soc="${SB_PW_SVC_SOC}" \
+            -v pw_audit="${SB_PW_SVC_AUDIT}" <<'SQL'
+          ALTER ROLE svc_api    WITH PASSWORD :'pw_api';
+          ALTER ROLE svc_iam    WITH PASSWORD :'pw_iam';
+          ALTER ROLE svc_branch WITH PASSWORD :'pw_branch';
+          ALTER ROLE svc_soc    WITH PASSWORD :'pw_soc';
+          ALTER ROLE svc_audit  WITH PASSWORD :'pw_audit';
+          SQL
+          python3 05_ops_automation/verify_tcp_roles.py --host 127.0.0.1 --port 5432 --dbname securebank
+
+      - name: Run live backup & scratch-restore drill (pg_dump -Fc + 08_security_test_suite.sql)
+        env:
+          PGPASSWORD: ${{ format('ci-ephemeral-{0}-{1}', github.run_id, github.run_attempt) }}
+        run: |
+          bash 05_ops_automation/backup_restore_drill.sh --dbname securebank --backup-dir /tmp/sb_backups
+
+      - name: Run live Phase 7 vault, banking & IAM/SOC psycopg smoke checks
+        run: |
+          set -euo pipefail
+          python3 07_app_services/vault_session_helper.py --purpose banking-dek --emit-sql-preview
+          python3 07_app_services/vault_session_helper.py --purpose iam-dek --emit-sql-preview
+          python3 07_app_services/vault_session_helper.py --purpose audit-hmac --emit-sql-preview
+          python3 07_app_services/banking_service.py --mode client --client-id 1 --actor-id 00000000-0000-4000-8000-000000000001 --host 127.0.0.1 --port 5432 --dbname securebank
+          python3 07_app_services/banking_service.py --mode branch --agency-id 1 --actor-id 00000000-0000-4000-8000-000000000002 --host 127.0.0.1 --port 5432 --dbname securebank
+          python3 07_app_services/iam_soc_service.py --mode iam-lookup --host 127.0.0.1 --port 5432 --dbname securebank
+          python3 07_app_services/iam_soc_service.py --mode iam-user --user-id 1 --actor-id 00000000-0000-4000-8000-000000000003 --host 127.0.0.1 --port 5432 --dbname securebank
+          python3 07_app_services/iam_soc_service.py --mode soc-audit --host 127.0.0.1 --port 5432 --dbname securebank
+
+      - name: Seed live audit event, verify HMAC chain & anchor checkpoint
+        env:
+          PGPASSWORD: ${{ format('ci-ephemeral-{0}-{1}', github.run_id, github.run_attempt) }}
+        run: |
+          set -euo pipefail
+          PGUSER=svc_audit PGPASSWORD="${SB_PW_SVC_AUDIT}" psql -v ON_ERROR_STOP=1 -v hmac_key="${SB_AUDIT_HMAC_KEY}" <<'SQL'
+          BEGIN;
+          SELECT set_config('app.audit_hmac_key', :'hmac_key', true);
+          INSERT INTO audit.audit_log (
+            actor_id, action_type, target_entity, target_id, previous_hash, enc_log_hash
+          ) VALUES (
+            '00000000-0000-4000-8000-000000000099'::uuid,
+            'CI_RUNTIME_SMOKE',
+            'system',
+            1,
+            repeat('0', 64),
+            repeat('0', 64)
+          );
+          COMMIT;
+          SQL
+          python3 05_ops_automation/audit_chain_runner.py \
+            --host 127.0.0.1 --port 5432 --dbname securebank \
+            --user postgres \
+            --checkpoint-ref ci-v1.1 \
+            --output-json /tmp/audit_chain_report.json
+          python3 -c '
+          import json
+          r = json.load(open("/tmp/audit_chain_report.json"))
+          assert r["is_valid"] is True, r
+          assert r["checked_rows"] >= 1, r
+          assert r["checkpoint_id"] is not None, r
+          print("Audit chain JSON verified:", r)
+          '
+          PGPASSWORD="${SB_PW_SVC_SOC}" python3 05_ops_automation/audit_chain_runner.py \
+            --host 127.0.0.1 --port 5432 --dbname securebank --user svc_soc
+
+  live-ubuntu-hardening:
+    name: Live Ubuntu 24.04 Host Hardening
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:24.04
+      options: --privileged
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install required host hardening packages
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            sudo \
+            openssh-server \
+            ufw \
+            fail2ban \
+            python3-systemd \
+            auditd \
+            rsyslog \
+            rsyslog-gnutls \
+            postgresql \
+            postgresql-client \
+            cron \
+            iproute2 \
+            procps \
+            ca-certificates
+
+      - name: Execute Phase 4 hardening scripts (01 through 06)
+        run: |
+          set -euo pipefail
+          bash 04_host_hardening/01_users_and_sudo.sh
+          bash 04_host_hardening/02_harden_ssh.sh --force
+          bash 04_host_hardening/03_ufw_netfilter.sh
+          bash 04_host_hardening/04_fail2ban_jails.sh
+          bash 04_host_hardening/05_auditd_rsyslog.sh
+          bash 04_host_hardening/06_perms_cron_pg.sh
+
+      - name: Validate config linters & run Phase 4 compliance auditor (07_audit_host_hardening.sh)
+        run: |
+          set -euo pipefail
+          visudo -cf /etc/sudoers.d/99-securebank
+          sshd -t
+          fail2ban-client -t
+          augenrules --check || true
+          rsyslogd -N1
+          bash 04_host_hardening/07_audit_host_hardening.sh
