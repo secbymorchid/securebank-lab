@@ -1,54 +1,75 @@
 # Phase 2: SecureBank Architecture & Trust Boundaries
 
-This directory outlines the high-level system architecture, network segmentation, and security posture of the SecureBank infrastructure.
+## Overview & Phase 2 Scope
 
-Before diving into infrastructure-as-code or server configuration, it is critical to establish a shared mental model of how data flows through the system. This document defines the structural blueprint of SecureBank, illustrating how we separate concerns, enforce least privilege, and defend against external threats.
+This directory contains the completed **Phase 2 security architecture and threat-modeling deliverables** for **SecureBank Lab**, a defense-in-depth retail banking reference platform deployed on **Fedora 44** with **SELinux (enforcing)**, **`firewalld` zone segmentation**, **TLS 1.3 / mTLS** transport security, **PostgreSQL 15 (`pgcrypto` + Row-Level Security)**, **HashiCorp Vault / KMS**, and an **immutable WORM hash-chained audit ledger + SIEM pipeline**.
 
-## 1. Architectural Context
+**In-Scope User Roles:**
+- **Retail Clients:** Access via browser (`React 18 SPA`) over untrusted public networks (`HTTPS / TLS 1.3`).
+- **Branch Employees:** Access via corporate network (`IPSec / WireGuard VPN`) and internal `HTTPS / mTLS`.
+- **SOC Analysts:** Dedicated monitoring access via `HTTPS + MFA` with strictly read-only audit log permissions.
 
-SecureBank is a modern, digital-first retail banking platform designed to process sensitive financial transactions while withstanding targeted cyberattacks. The platform serves three distinct user groups, each with fundamentally different access requirements:
+**Explicit Scope Exclusions:** Core banking mainframe/COBOL bridges, external card networks (Visa/Mastercard/payment processors), physical branch infrastructure, and native mobile application codebases (mobile access is modeled strictly as a browser SPA client).
 
-- **Retail Clients:** Accessing the platform from public networks to view balances, initiate transfers, and manage cards.
-- **Branch Employees:** Accessing the platform from corporate networks to manage agency operations, perform KYC validations, and support clients.
-- **Security Operations Center (SOC) Analysts:** Accessing the system via dedicated secure terminals to monitor audit logs, investigate anomalies, and respond to active incidents.
+---
 
-**Scope exclusions.** The following are explicitly out of scope for this project, to keep the threat model and hardening effort focused:
+## Master Artifact Index
 
-- Core banking ledger integration (no mainframe/COBOL bridge).
-- Card network connectivity (Visa / Mastercard / payment processors).
-- Physical branch network and on-premise hardware.
-- Native mobile application code (the "mobile" surface is treated as a browser client only).
+| Artifact | Scope | Key Security Controls | GRC Mapping |
+|---|---|---|---|
+| [`dfd.png`](./dfd.png) | Level-1 Data Flow Diagram (`X1`–`X19`) across 7 trust boundaries | Perimeter WAF/LB, VPN termination, API/IAM separation, no direct client-to-DB/Vault paths, centralized `Syslog/JSON over TLS` | ISO 27001:2022 (`A.8.20`, `A.8.22`, `A.8.24`); PCI-DSS v4.0 (`Req. 1.2`, `1.3`, `4.2`); RGPD Art. 32 / Law 09-08 Art. 23 |
+| [`threat_model_stride.md`](./threat_model_stride.md) | Trust-boundary legend, Mermaid DFD source, and `X1`–`X19` flow inventory | Protocol/port pinning (`TLS 1.3/443`, `mTLS 8200`, `SQL/TLS 5432`), explicit boundary crossings for all 19 data flows | ISO 27001:2022 (`A.5.7`, `A.8.20`); PCI-DSS v4.0 (`Req. 1.2.5`, `6.3`); RGPD Art. 32, 35 / Law 09-08 Art. 23 |
+| [`c4_context.png`](./c4_context.png) | Level-1 C4 System Context & scope exclusions | Strict external actor isolation (`Retail Client`, `Branch Employee`, `SOC Analyst`), encrypted ingress (`TLS 1.3`, `VPN + mTLS`, `HTTPS + MFA`) | ISO 27001:2022 (`A.5.15`, `A.8.22`); PCI-DSS v4.0 (`Req. 1.1`, `8.4`); RGPD Art. 25, 32 / Law 09-08 |
+| [`c4_container.png`](./c4_container.png) | Level-2 C4 Container Architecture (8 containers inside system boundary) | Stateless `React 18 SPA`, edge WAF/LB & VPN Gateway, `FastAPI` + `IAM` microservice split, `PostgreSQL 15 (pgcrypto + RLS)`, `Vault/KMS (mTLS 8200)`, append-only `SIEM` | ISO 27001:2022 (`A.8.22`, `A.8.24`, `A.8.25`); PCI-DSS v4.0 (`Req. 1.3`, `3.5`, `7.2`); RGPD Art. 25, 32 / Law 09-08 Art. 23 |
+| [`sequence_auth_crypto.png`](./sequence_auth_crypto.png) | UML 2.5 auth, MFA, session, and `Vault` / `pgcrypto` runtime sequence | Login + MFA `alt` branch (`HTTP 401/423` lockout vs. short-lived JWT + RBAC), ephemeral DEK fetch (`mTLS 8200`), parameterized SQL + RLS (`TLS 5432`), masked API output | ISO 27001:2022 (`A.8.2`, `A.8.5`, `A.8.24`); PCI-DSS v4.0 (`Req. 3.5`, `3.6`, `8.3`, `8.4`); RGPD Art. 32 / Law 09-08 Art. 23 |
+| [`deployment_network.png`](./deployment_network.png) | Fedora 44 host deployment & `firewalld` / `SELinux` network segmentation | Mandatory `SELinux (enforcing)`, `firewalld` zones (`dmz`, `internal-app`, `restricted-data`, `isolated-secrets`, `monitoring`), zero External/DMZ routes to DB or Vault | ISO 27001:2022 (`A.8.20`, `A.8.21`, `A.8.22`); PCI-DSS v4.0 (`Req. 1.3`, `1.4`, `2.2`); RGPD Art. 32 / Law 09-08 Art. 23 |
+| [`soc_audit_flow.png`](./soc_audit_flow.png) | 4-stage SOC telemetry, SHA-256 hash-chained WORM ledger & IR workflow | PII-masked `Syslog/JSON over TLS (6514)` (`UTC NTP`), WORM store (`NO UPDATE, NO DELETE`, `12 mo (3 mo hot)`), `SHA-256` hash-chain verifier (`P1 Tamper Alert`), SOC IR containment loops | ISO 27001:2022 (`A.5.24`–`A.5.28`, `A.8.15`, `A.8.16`); PCI-DSS v4.0 (`Req. 10.2`, `10.3`, `10.5.1`, `10.6`); RGPD Art. 33 (72h) / Law 09-08 Art. 23 |
 
-## 2. The 3-Tier Architecture
+---
 
-To ensure operational resilience and security isolation, the platform is strictly decoupled into three traditional tiers:
+## Embedded Architecture Diagrams
 
-- **Presentation Layer (Web):** The client-facing interface, delivered as a browser-based SPA. This layer contains no business logic and no sensitive data at rest. It renders the UI, captures user input, and communicates exclusively with the Application Layer over HTTPS. The Presentation Layer can never reach the Data Layer directly.
-- **Application Layer (API):** The central nervous system of the bank. This tier handles authentication, input validation, transaction processing, and orchestration. It acts as the strict intermediary between the Presentation and Data layers — no request from the client ever bypasses it.
-- **Data Layer (Database):** The secure vault. This tier is dedicated entirely to data persistence, relational integrity, and encryption at rest (PostgreSQL native encryption + `pgcrypto` for column-level secrets). The Data Layer is isolated in a private subnet with no route to or from the public internet.
+### 1. Data Flow Diagram (`dfd.png`)
 
-## 3. Trust Boundaries & Network Segmentation
+![SecureBank Lab - Data Flow Diagram (DFD)](./dfd.png)
 
-In a secure architecture, we assume the network is hostile. We manage risk by defining strict trust boundaries — points where data moves from an untrusted zone to a trusted one.
+Maps 19 numbered flows (`X1`–`X19`) across 7 dashed trust boundaries separating untrusted public internet and corporate ingress from DMZ (`WAF`, `Load Balancer`, `VPN Gateway`), internal application (`FastAPI`, `IAM`), private data (`PostgreSQL 15`), isolated secrets (`HashiCorp Vault / KMS`), and SOC monitoring (`SIEM`). Enforces `HTTPS (TLS 1.3 / 443)`, internal `HTTPS / mTLS`, `SQL over TLS (5432)`, `mTLS (8200)`, and `Syslog/JSON over TLS` log forwarding (`X14`–`X18`) to an append-only audit store queried by SOC analysts via `HTTPS + MFA` (`X19`).
 
-- **The Untrusted Zone (Public Internet):** The starting point for all client traffic. We assume all data originating here is potentially malicious.
-- **The Edge Boundary (DMZ):** The perimeter defense. Traffic from the internet must pass through this boundary before reaching our servers. The DMZ hosts the **WAF and reverse proxy** plus a **load balancer**; no application logic or data is resident here. It accepts only ports 80 (HTTP, redirect to HTTPS only) and 443 (HTTPS).
-- **The Internal Boundary (App → Database):** The most critical trust boundary. The Application Layer operates in a restricted subnet and is the *only* entity permitted to open connections to the Data Layer. The Data Layer is **not internet-reachable** and has no public route — it is isolated in a private subnet, reachable only from the Application subnet.
+### 2. System Context Diagram — C4 Level 1 (`c4_context.png`)
 
-## 4. Core Security Components
+![SecureBank Lab - System Context Diagram (C4)](./c4_context.png)
 
-To defend these boundaries, SecureBank integrates three foundational security services:
+Defines the top-level `SecureBank Retail Banking System` boundary and its three `[Person]` actors: `Retail Client` (`React 18 SPA` via `HTTPS / TLS 1.3`), `Branch Employee` (corporate operations/KYC via `VPN + HTTPS / mTLS`), and `SOC Analyst` (`HTTPS + MFA` for alert investigation and log queries). Explicitly fences off excluded integrations (core banking COBOL/mainframe bridges, card processor networks, branch physical hardware, and native mobile code).
 
-- **Web Application Firewall (WAF):** Deployed at the Edge Boundary to inspect incoming HTTPS traffic. It drops malicious payloads (such as SQL injection, cross-site scripting, and brute-force attempts) before they ever reach the Application Layer.
-- **Identity and Access Management (IAM):** Deployed as a **dedicated identity service within the Application subnet**, issuing short-lived JWT tokens consumed by the API. It enforces Multi-Factor Authentication (MFA), Role-Based Access Control (RBAC), and session lifecycle management (token expiry, refresh rotation, revocation).
-- **Security Information and Event Management (SIEM):** The observability engine. It ingests telemetry from the WAF, the API, and the Data Layer, and it is the **authoritative append-only sink for audit logs** — application and database events are forwarded off-box so a compromise of the database cannot rewrite its own audit trail. The SIEM correlates events to detect anomalies and trigger automated SOC alerts.
+### 3. Container Diagram — C4 Level 2 (`c4_container.png`)
 
-## 5. Technology Stack
+![SecureBank Lab - Container Diagram (C4)](./c4_container.png)
 
-Our infrastructure relies on battle-tested, open-source technologies capable of enterprise-grade security hardening:
+Decomposes the platform into 8 logical containers (`Web SPA`, `WAF / Reverse Proxy & LB`, `VPN Gateway`, `API Service`, `IAM Service`, `PostgreSQL 15`, `HashiCorp Vault / KMS`, and `SIEM / Audit Store`) with protocol-labeled links (`TLS 1.3`, `HTTPS / mTLS`, `SQL over TLS 5432`, `mTLS 8200`, `Syslog/JSON over TLS`). Guarantees that neither the browser SPA nor edge DMZ containers hold credentials or communicate directly with `PostgreSQL 15` or `HashiCorp Vault / KMS`.
 
-- **Frontend:** React 18 (browser-based SPA).
-- **Backend API:** Python 3.12 with FastAPI.
-- **Database:** PostgreSQL 15 — leveraging native RBAC, row-level security, `pgcrypto` for column-level encryption, and TLS for in-transit connections.
-- **Operating System:** **Fedora 44** — the lab host and node OS. SELinux is enforced by default, providing mandatory access control at the kernel level. In a production analogue, this role would be filled by Fedora Server 44 or RHEL 9; the hardening procedures applied in Phase 4 are equivalent across the family.
-- **Supporting services:** Secrets management via **HashiCorp Vault**; centralized logging via the SIEM (§4); encrypted off-site backups tested quarterly.
+### 4. Authentication, Session & Crypto Sequence (`sequence_auth_crypto.png`)
+
+![SecureBank Lab - Auth, Session & pgcrypto/Vault Key-Fetch Sequence](./sequence_auth_crypto.png)
+
+Illustrates UML 2.5 interaction flows across 7 lifelines for login/MFA (`Flow 1`) and protected data access (`Flow 2`), including an `alt` branch separating `[Valid MFA]` short-lived JWT + RBAC issuance from `[Invalid MFA / Lockout]` HTTP `401`/`423` rejection and lockout alerting. Protected API calls verify JWT claims via `IAM`, retrieve an ephemeral `pgcrypto` DEK from `Vault` over `mTLS (8200)`, run parameterized `SQL over TLS (5432)` under PostgreSQL RLS policies, and emit audit records before returning masked payloads.
+
+### 5. Deployment & Network Segmentation — Fedora 44 (`deployment_network.png`)
+
+![SecureBank Lab - Deployment & Network Segmentation (Fedora 44)](./deployment_network.png)
+
+Models host-level segmentation on **Fedora 44** with mandatory **SELinux (`enforcing`)** and **`firewalld` zones** (`dmz`, `internal-app`, `restricted-data`, `isolated-secrets`, `monitoring`). Only `internal-app` services (`FastAPI`, `IAM`) may reach `PostgreSQL 15` (`5432`) and `Vault / KMS` (`mTLS 8200`), while `dmz`, `internal-app`, and `restricted-data` emit `Syslog/JSON over TLS` telemetry to the `monitoring` SIEM sink with zero direct External or DMZ paths into Data or KMS zones.
+
+### 6. SOC Telemetry, Hash-Chained Audit & IR Flow (`soc_audit_flow.png`)
+
+![SecureBank Lab - SOC Telemetry, Hash-Chained Audit & IR Flow](./soc_audit_flow.png)
+
+Details the 4-stage telemetry-to-containment loop: WAF/VPN, API/IAM, PostgreSQL/Vault audit device, and Fedora 44 (`auditd`, `SELinux AVC`, `firewalld`) ship `UTC NTP`-synced, PII-masked `Syslog/JSON over TLS (6514)` events into dual sinks — an `Append-Only Audit Store` (`WORM / NO UPDATE, NO DELETE`, `12 mo (3 mo hot)` retention per `PCI-DSS 10.5.1`) protected by `H(n) = SHA256(H(n-1) || timestamp || actor || payload)` and a scheduled `Integrity Verifier` (`P1 Tamper Alert` on mismatch), alongside the `SIEM Correlation Engine`. Read-only `SOC Analyst` (`HTTPS + MFA`) triage drives three containment return loops (IAM JWT revocation/lockout, WAF/`firewalld` IP blocking, Vault lease/DEK rotation) and hash-verified forensic exports from the WORM ledger to `RGPD 72h`, `ISO 27001 A.5.24–A.5.28`, and `PCI-DSS Req. 10` compliance archives.
+
+---
+
+## Architecture-to-Implementation Hardening Backlog (Phases 3–5)
+
+1. **Keyed HMAC / Vault Transit External Anchor:** Anchor the audit store hash chain using a keyed HMAC or `HashiCorp Vault` Transit external root digest so a host-level compromise of the WORM node cannot silently recompute and replay the entire chain.
+2. **Pseudonymized `actor_id` UUIDs in WORM Ledger:** Store non-identifying `actor_id` UUIDs inside append-only audit logs and isolate identity-mapping tables separately to reconcile RGPD Art. 17 right-to-erasure requests with legal Art. 6(1)(c) audit retention mandates.
+3. **Encrypted MFA Secret Storage & Runtime Handling:** Encrypt TOTP/MFA seeds at rest via `Vault` / `pgcrypto` envelope keys and restrict in-memory lifetimes, eliminating plaintext MFA secrets in `PostgreSQL 15` or application memory.
+4. **Disk-Backed Log Shipper Spooling, HA & Source-Side PII Masking:** Enforce local disk-backed spooling and high-availability failover on the `Log Shipper / Normalizer`, coupled with strict source-side PII/IBAN/PAN masking prior to `Syslog/JSON over TLS (6514)` transmission.
