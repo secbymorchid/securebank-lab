@@ -7,7 +7,7 @@ This directory contains the completed **Phase 2 security architecture and threat
 **In-Scope User Roles:**
 - **Retail Clients:** Access via browser (`React 18 SPA`) over untrusted public networks (`HTTPS / TLS 1.3`).
 - **Branch Employees:** Access via corporate network (`IPSec / WireGuard VPN`) and internal `HTTPS / mTLS`.
-- **SOC Analysts:** Dedicated monitoring access via `HTTPS + MFA` with strictly read-only audit log permissions.
+- **SOC Analysts:** Dedicated monitoring via `HTTPS + MFA` with strictly read-only access to the immutable WORM audit ledger (cannot alter or delete logs), while triggering containment actions through RBAC-gated SOAR / IR playbooks.
 
 **Explicit Scope Exclusions:** Core banking mainframe/COBOL bridges, external card networks (Visa/Mastercard/payment processors), physical branch infrastructure, and native mobile application codebases (mobile access is modeled strictly as a browser SPA client).
 
@@ -19,7 +19,7 @@ This directory contains the completed **Phase 2 security architecture and threat
 |---|---|---|---|
 | [`dfd.png`](./dfd.png) | Level-1 Data Flow Diagram (`X1`–`X19`) across 7 trust boundaries | Perimeter WAF/LB, VPN termination, API/IAM separation, no direct client-to-DB/Vault paths, centralized `Syslog/JSON over TLS` | ISO 27001:2022 (`A.8.20`, `A.8.22`, `A.8.24`); PCI-DSS v4.0 (`Req. 1.2`, `1.3`, `4.2`); RGPD Art. 32 / Law 09-08 Art. 23 |
 | [`threat_model_stride.md`](./threat_model_stride.md) | Trust-boundary legend, Mermaid DFD source, and `X1`–`X19` flow inventory | Protocol/port pinning (`TLS 1.3/443`, `mTLS 8200`, `SQL/TLS 5432`), explicit boundary crossings for all 19 data flows | ISO 27001:2022 (`A.5.7`, `A.8.20`); PCI-DSS v4.0 (`Req. 1.2.5`, `6.3`); RGPD Art. 32, 35 / Law 09-08 Art. 23 |
-| [`c4_context.png`](./c4_context.png) | Level-1 C4 System Context & scope exclusions | Strict external actor isolation (`Retail Client`, `Branch Employee`, `SOC Analyst`), encrypted ingress (`TLS 1.3`, `VPN + mTLS`, `HTTPS + MFA`) | ISO 27001:2022 (`A.5.15`, `A.8.22`); PCI-DSS v4.0 (`Req. 1.1`, `8.4`); RGPD Art. 25, 32 / Law 09-08 |
+| [`c4_context.png`](./c4_context.png) | Level-1 C4 System Context & scope exclusions | Strict external actor isolation (`Retail Client`, `Branch Employee`, `SOC Analyst`), encrypted ingress (`TLS 1.3`, `VPN + mTLS`, `HTTPS + MFA`) | ISO 27001:2022 (`A.5.15`, `A.8.22`); PCI-DSS v4.0 (`Req. 1.1`, `8.4`); RGPD Art. 25, 32 / Law 09-08 Art. 23 |
 | [`c4_container.png`](./c4_container.png) | Level-2 C4 Container Architecture (8 containers inside system boundary) | Stateless `React 18 SPA`, edge WAF/LB & VPN Gateway, `FastAPI` + `IAM` microservice split, `PostgreSQL 15 (pgcrypto + RLS)`, `Vault/KMS (mTLS 8200)`, append-only `SIEM` | ISO 27001:2022 (`A.8.22`, `A.8.24`, `A.8.25`); PCI-DSS v4.0 (`Req. 1.3`, `3.5`, `7.2`); RGPD Art. 25, 32 / Law 09-08 Art. 23 |
 | [`sequence_auth_crypto.png`](./sequence_auth_crypto.png) | UML 2.5 auth, MFA, session, and `Vault` / `pgcrypto` runtime sequence | Login + MFA `alt` branch (`HTTP 401/423` lockout vs. short-lived JWT + RBAC), ephemeral DEK fetch (`mTLS 8200`), parameterized SQL + RLS (`TLS 5432`), masked API output | ISO 27001:2022 (`A.8.2`, `A.8.5`, `A.8.24`); PCI-DSS v4.0 (`Req. 3.5`, `3.6`, `8.3`, `8.4`); RGPD Art. 32 / Law 09-08 Art. 23 |
 | [`deployment_network.png`](./deployment_network.png) | Fedora 44 host deployment & `firewalld` / `SELinux` network segmentation | Mandatory `SELinux (enforcing)`, `firewalld` zones (`dmz`, `internal-app`, `restricted-data`, `isolated-secrets`, `monitoring`), zero External/DMZ routes to DB or Vault | ISO 27001:2022 (`A.8.20`, `A.8.21`, `A.8.22`); PCI-DSS v4.0 (`Req. 1.3`, `1.4`, `2.2`); RGPD Art. 32 / Law 09-08 Art. 23 |
@@ -57,7 +57,7 @@ Illustrates UML 2.5 interaction flows across 7 lifelines for login/MFA (`Flow 1`
 
 ![SecureBank Lab - Deployment & Network Segmentation (Fedora 44)](./deployment_network.png)
 
-Models host-level segmentation on **Fedora 44** with mandatory **SELinux (`enforcing`)** and **`firewalld` zones** (`dmz`, `internal-app`, `restricted-data`, `isolated-secrets`, `monitoring`). Only `internal-app` services (`FastAPI`, `IAM`) may reach `PostgreSQL 15` (`5432`) and `Vault / KMS` (`mTLS 8200`), while `dmz`, `internal-app`, and `restricted-data` emit `Syslog/JSON over TLS` telemetry to the `monitoring` SIEM sink with zero direct External or DMZ paths into Data or KMS zones.
+Models host-level segmentation on **Fedora 44** with mandatory **SELinux (`enforcing`)** and **`firewalld` zones** (`dmz`, `internal-app`, `restricted-data`, `isolated-secrets`, `monitoring`). Only `internal-app` services (`FastAPI`, `IAM`) reach `PostgreSQL 15` (`5432`), while both `internal-app` and `restricted-data` (`PostgreSQL 15`) authenticate to `HashiCorp Vault / KMS` (`mTLS 8200`) for runtime secrets and `pgcrypto` DEKs; `dmz`, `internal-app`, and `restricted-data` emit `Syslog/JSON over TLS` telemetry to the `monitoring` SIEM sink with zero direct External or DMZ paths into Data or KMS zones.
 
 ### 6. SOC Telemetry, Hash-Chained Audit & IR Flow (`soc_audit_flow.png`)
 
