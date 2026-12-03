@@ -1,0 +1,4 @@
+# Review 3.6 — 03_secure_db/06_views_masked.sql
+- Verdict: PASS (Correctness 9 | Security 8 | Governance 10 | Repro 9 | Polish 9)
+- Verified: Two-pass idempotent execution on PostgreSQL 15.20 (EXIT_CODE 0/0); pg_class reloptions confirmed security_invoker=true,security_barrier=true on 5 views and security_barrier=true on audit.v_soc_iam_security_posture; live psql tests proved 0-row fail-closed RLS through views, accurate masking (email/phone/account/PAN), column-level enc_card_number denial (42501), and cross-schema isolation between svc_branch and svc_soc.
+- Fixes / Hardening: Scope role_branch_staff SELECT on banking.account and banking.beneficiary to exclude enc_iban; document security_invoker base-table column-access tradeoff (or enforce owner-defined barrier views if hard DB masking is required); guard ::BIGINT casts in rls_card_branch_select; document non-superuser owner caveat for FORCE RLS on audit.v_soc_iam_security_posture.
