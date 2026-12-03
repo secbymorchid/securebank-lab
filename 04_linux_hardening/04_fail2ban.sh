@@ -151,10 +151,12 @@ EOF
     log "Validating Fail2Ban configuration with fail2ban-client -t"
     fail2ban-client -t
 
-    if command -v systemctl >/dev/null 2>&1; then
+    if [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null 2>&1; then
         log "Enabling and reloading fail2ban service"
         systemctl enable --now fail2ban
         systemctl reload fail2ban 2>/dev/null || systemctl restart fail2ban
+    else
+        log "Non-systemd environment detected; validated fail2ban-client -t and skipped systemctl enable/reload."
     fi
 }
 

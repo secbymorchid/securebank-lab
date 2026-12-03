@@ -161,14 +161,15 @@ EOF
     if command -v augenrules >/dev/null 2>&1; then
         log "Checking and loading auditd rules via augenrules"
         augenrules --check || true
-        augenrules --load
+        if [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null 2>&1; then
+            augenrules --load
+            systemctl enable --now auditd 2>/dev/null || true
+        else
+            augenrules --load 2>/dev/null || log "Non-systemd container detected; auditd kernel rule load skipped after syntax write."
+        fi
     else
         err "augenrules not found; install auditd before running."
         exit 1
-    fi
-
-    if command -v systemctl >/dev/null 2>&1; then
-        systemctl enable --now auditd 2>/dev/null || true
     fi
 }
 
@@ -218,10 +219,12 @@ EOF
         exit 1
     fi
 
-    if command -v systemctl >/dev/null 2>&1; then
+    if [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null 2>&1; then
         log "Restarting rsyslog service"
         systemctl enable --now rsyslog
         systemctl restart rsyslog
+    else
+        log "Non-systemd environment detected; validated rsyslogd -N1 and skipped systemctl enable/restart."
     fi
 }
 

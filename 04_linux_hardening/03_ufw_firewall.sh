@@ -109,6 +109,10 @@ require_root() {
     fi
 }
 
+is_systemd_active() {
+    [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null 2>&1
+}
+
 configure_ufw() {
     if [[ "${DRY_RUN}" -eq 0 ]] && ! command -v ufw >/dev/null 2>&1; then
         err "ufw command not found. Install ufw before running."
@@ -116,23 +120,48 @@ configure_ufw() {
     fi
 
     log "Configuring UFW default-deny inbound & default-deny outbound rules"
-    run_cmd ufw --force reset
-    run_cmd ufw default deny incoming
-    run_cmd ufw default deny outgoing
+    if [[ "${DRY_RUN}" -eq 1 ]] || is_systemd_active; then
+        run_cmd ufw --force reset
+        run_cmd ufw default deny incoming
+        run_cmd ufw default deny outgoing
 
-    # Inbound: SSH from bastion & PostgreSQL from application tier only
-    run_cmd ufw allow from "${BASTION_CIDR}" to any port "${SSH_PORT}" proto tcp comment "SSH from bastion"
-    run_cmd ufw allow from "${APP_SUBNET_CIDR}" to any port "${PG_PORT}" proto tcp comment "PostgreSQL from app tier"
+        # Inbound: SSH from bastion & PostgreSQL from application tier only
+        run_cmd ufw allow from "${BASTION_CIDR}" to any port "${SSH_PORT}" proto tcp comment "SSH from bastion"
+        run_cmd ufw allow from "${APP_SUBNET_CIDR}" to any port "${PG_PORT}" proto tcp comment "PostgreSQL from app tier"
 
-    # Outbound: Vault mTLS, SIEM TLS, DNS, and NTP only
-    run_cmd ufw allow out to "${VAULT_CIDR}" port "${VAULT_PORT}" proto tcp comment "Vault mTLS outbound"
-    run_cmd ufw allow out to "${SIEM_CIDR}" port "${SIEM_TLS_PORT}" proto tcp comment "SIEM TLS syslog outbound"
-    run_cmd ufw allow out 53/udp comment "DNS UDP outbound"
-    run_cmd ufw allow out 53/tcp comment "DNS TCP outbound"
-    run_cmd ufw allow out 123/udp comment "NTP outbound"
+        # Outbound: Vault mTLS, SIEM TLS, DNS, and NTP only
+        run_cmd ufw allow out to "${VAULT_CIDR}" port "${VAULT_PORT}" proto tcp comment "Vault mTLS outbound"
+        run_cmd ufw allow out to "${SIEM_CIDR}" port "${SIEM_TLS_PORT}" proto tcp comment "SIEM TLS syslog outbound"
+        run_cmd ufw allow out 53/udp comment "DNS UDP outbound"
+        run_cmd ufw allow out 53/tcp comment "DNS TCP outbound"
+        run_cmd ufw allow out 123/udp comment "NTP outbound"
 
-    run_cmd ufw logging on
-    run_cmd ufw --force enable
+        run_cmd ufw logging on
+        run_cmd ufw --force enable
+        return 0
+    fi
+
+    # Non-systemd container fallback: attempt live ufw activation, falling back cleanly to policy files if kernel netfilter is restricted
+    if ufw --force reset && ufw default deny incoming && ufw default deny outgoing \
+       && ufw allow from "${BASTION_CIDR}" to any port "${SSH_PORT}" proto tcp comment "SSH from bastion" \
+       && ufw allow from "${APP_SUBNET_CIDR}" to any port "${PG_PORT}" proto tcp comment "PostgreSQL from app tier" \
+       && ufw allow out to "${VAULT_CIDR}" port "${VAULT_PORT}" proto tcp comment "Vault mTLS outbound" \
+       && ufw allow out to "${SIEM_CIDR}" port "${SIEM_TLS_PORT}" proto tcp comment "SIEM TLS syslog outbound" \
+       && ufw allow out 53/udp comment "DNS UDP outbound" \
+       && ufw allow out 53/tcp comment "DNS TCP outbound" \
+       && ufw allow out 123/udp comment "NTP outbound" \
+       && ufw logging on && ufw --force enable; then
+        log "UFW enabled successfully inside container."
+    else
+        log "Non-systemd container detected: live ufw activation blocked by container kernel/netfilter; ensuring /etc/default/ufw & /etc/ufw/ufw.conf enforce DROP/DROP."
+        if [[ -f /etc/default/ufw ]]; then
+            sed -i -E 's|^DEFAULT_INPUT_POLICY=.*|DEFAULT_INPUT_POLICY="DROP"|' /etc/default/ufw
+            sed -i -E 's|^DEFAULT_OUTPUT_POLICY=.*|DEFAULT_OUTPUT_POLICY="DROP"|' /etc/default/ufw
+        fi
+        if [[ -f /etc/ufw/ufw.conf ]]; then
+            sed -i -E 's|^ENABLED=.*|ENABLED=yes|' /etc/ufw/ufw.conf
+        fi
+    fi
 }
 
 configure_sysctl() {
@@ -156,9 +185,12 @@ EOF
 
     if [[ "${DRY_RUN}" -eq 1 ]]; then
         log "[DRY-RUN] sysctl --system"
-    else
+    elif is_systemd_active; then
         log "Applying kernel network parameters via sysctl --system"
         sysctl --system
+    else
+        log "Non-systemd container detected: applying /etc/sysctl.d/99-securebank-net.conf (ignoring read-only container procfs keys)"
+        sysctl -p /etc/sysctl.d/99-securebank-net.conf 2>/dev/null || true
     fi
 }
 

@@ -198,6 +198,13 @@ EOF
         exit 1
     fi
 
+    if [[ ! -d /run/sshd ]]; then
+        install -d -m 0755 -o root -g root /run/sshd
+    fi
+    if ! compgen -G '/etc/ssh/ssh_host_*_key' >/dev/null 2>&1 && command -v ssh-keygen >/dev/null 2>&1; then
+        ssh-keygen -A >/dev/null 2>&1 || true
+    fi
+
     log "Validating SSH configuration with ${sshd_bin} -t"
     if ! "${sshd_bin}" -t; then
         err "sshd -t validation failed; rolling back ${target}"
@@ -209,9 +216,11 @@ EOF
         exit 1
     fi
 
-    if command -v systemctl >/dev/null 2>&1; then
+    if [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null 2>&1; then
         log "Reloading SSH daemon"
         systemctl reload ssh 2>/dev/null || systemctl reload sshd
+    else
+        log "Non-systemd environment detected; skipping systemctl reload for ssh."
     fi
 }
 

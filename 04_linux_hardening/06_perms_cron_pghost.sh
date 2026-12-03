@@ -27,10 +27,20 @@ IFS=$'\n\t'
 DRY_RUN=0
 TMP_FILES=()
 
+detect_pg_version() {
+    local dir ver best=""
+    for dir in /etc/postgresql/[0-9]*/main; do
+        [[ -d "${dir}" ]] || continue
+        ver="$(basename "$(dirname "${dir}")")"
+        best="${ver}"
+    done
+    printf '%s' "${best:-15}"
+}
+
 APP_SUBNET_CIDR="${APP_SUBNET_CIDR:-10.10.20.0/24}"
 SOC_CIDR="${SOC_CIDR:-10.10.50.0/24}"
 SIEM_CIDR="${SIEM_CIDR:-10.10.40.10/32}"
-PG_VERSION="${PG_VERSION:-15}"
+PG_VERSION="${PG_VERSION:-$(detect_pg_version)}"
 
 cleanup() {
     local f
@@ -221,9 +231,14 @@ EOF
 
     if [[ "${DRY_RUN}" -eq 1 ]]; then
         log "[DRY-RUN] systemctl reload postgresql"
-    elif command -v systemctl >/dev/null 2>&1; then
+    elif [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null 2>&1; then
         log "Reloading PostgreSQL service"
         systemctl reload postgresql 2>/dev/null || true
+    else
+        log "Non-systemd environment detected; attempting pg_ctlcluster reload if running."
+        if command -v pg_ctlcluster >/dev/null 2>&1; then
+            pg_ctlcluster "${PG_VERSION}" main reload >/dev/null 2>&1 || true
+        fi
     fi
 }
 

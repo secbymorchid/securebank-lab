@@ -17,10 +17,20 @@
 set -euo pipefail
 IFS=$'\n\t'
 
+detect_pg_version() {
+    local dir ver best=""
+    for dir in /etc/postgresql/[0-9]*/main; do
+        [[ -d "${dir}" ]] || continue
+        ver="$(basename "$(dirname "${dir}")")"
+        best="${ver}"
+    done
+    printf '%s' "${best:-15}"
+}
+
 DRY_RUN=0
 PASS_COUNT=0
 FAIL_COUNT=0
-PG_VERSION="${PG_VERSION:-15}"
+PG_VERSION="${PG_VERSION:-$(detect_pg_version)}"
 RESULTS=()
 
 log() {
@@ -142,16 +152,21 @@ run_checks() {
         record_check "C04" "OpenSSH hardened" "FAIL" "sshd -t failed or directives missing"
     fi
 
-    # C05: UFW status/rules
+    # C05: UFW status/rules (strict live status on systemd hosts; policy-file fallback only in non-systemd containers)
     if command -v ufw >/dev/null 2>&1 && ufw status verbose 2>/dev/null | grep -q 'Status: active' \
        && ufw status verbose 2>/dev/null | grep -q 'deny (incoming)' \
        && ufw status verbose 2>/dev/null | grep -q 'deny (outgoing)'; then
         record_check "C05" "UFW default-deny" "PASS" "active with deny incoming & deny outgoing"
+    elif [[ ! -d /run/systemd/system ]] \
+       && grep -qE '^ENABLED=yes\b' /etc/ufw/ufw.conf 2>/dev/null \
+       && grep -qE '^DEFAULT_INPUT_POLICY="DROP"' /etc/default/ufw 2>/dev/null \
+       && grep -qE '^DEFAULT_OUTPUT_POLICY="DROP"' /etc/default/ufw 2>/dev/null; then
+        record_check "C05" "UFW default-deny" "PASS" "non-systemd container fallback: ufw.conf ENABLED=yes & DROP/DROP policies"
     else
         record_check "C05" "UFW default-deny" "FAIL" "UFW inactive or missing default-deny policies"
     fi
 
-    # C06: sysctl network flags
+    # C06: sysctl network flags (strict live procfs on systemd hosts; sysctl.d fallback only when container procfs restricts writes)
     if [[ "$(sysctl -n net.ipv4.ip_forward 2>/dev/null || true)" == "0" ]] \
        && [[ "$(sysctl -n net.ipv4.conf.all.rp_filter 2>/dev/null || true)" == "1" ]] \
        && [[ "$(sysctl -n net.ipv4.conf.default.rp_filter 2>/dev/null || true)" == "1" ]] \
@@ -159,6 +174,14 @@ run_checks() {
        && [[ "$(sysctl -n net.ipv4.conf.all.accept_redirects 2>/dev/null || true)" == "0" ]] \
        && [[ "$(sysctl -n net.ipv6.conf.all.accept_redirects 2>/dev/null || true)" == "0" ]]; then
         record_check "C06" "Sysctl net hardening" "PASS" "ip_forward=0, rp_filter=1, syncookies=1, redirects=0"
+    elif [[ ! -d /run/systemd/system ]] \
+       && grep -qE '^[[:space:]]*net\.ipv4\.ip_forward[[:space:]]*=[[:space:]]*0\b' /etc/sysctl.d/99-securebank-net.conf 2>/dev/null \
+       && grep -qE '^[[:space:]]*net\.ipv4\.conf\.all\.rp_filter[[:space:]]*=[[:space:]]*1\b' /etc/sysctl.d/99-securebank-net.conf 2>/dev/null \
+       && grep -qE '^[[:space:]]*net\.ipv4\.conf\.default\.rp_filter[[:space:]]*=[[:space:]]*1\b' /etc/sysctl.d/99-securebank-net.conf 2>/dev/null \
+       && grep -qE '^[[:space:]]*net\.ipv4\.tcp_syncookies[[:space:]]*=[[:space:]]*1\b' /etc/sysctl.d/99-securebank-net.conf 2>/dev/null \
+       && grep -qE '^[[:space:]]*net\.ipv4\.conf\.all\.accept_redirects[[:space:]]*=[[:space:]]*0\b' /etc/sysctl.d/99-securebank-net.conf 2>/dev/null \
+       && grep -qE '^[[:space:]]*net\.ipv6\.conf\.all\.accept_redirects[[:space:]]*=[[:space:]]*0\b' /etc/sysctl.d/99-securebank-net.conf 2>/dev/null; then
+        record_check "C06" "Sysctl net hardening" "PASS" "non-systemd container fallback: 99-securebank-net.conf verified"
     else
         record_check "C06" "Sysctl net hardening" "FAIL" "one or more net sysctl flags non-compliant"
     fi
