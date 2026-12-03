@@ -62,5 +62,5 @@
 
 - [`iso27001_soa_and_itgc_raci.md`](./iso27001_soa_and_itgc_raci.md) — ISO/IEC 27001:2022 SoA, Change/Access/Key-Custody SoD gates, and RACI
 - [`risk_register_iso27005.md`](./risk_register_iso27005.md) — ISO/IEC 27005 quantitative/qualitative risk register and Auditor Reality Check
-- [`ropa_law0908_gdpr.md`](./ropa_law0908_gdpr.md) — Law 09-08 / GDPR ROPA, CNDP / BAM compliance notes, and 72h breach workflow
+- [`ropa_law0908_gdpr.md`](./ropa_law0908_gdpr.md) — Law n° 09-08 / GDPR ROPA, CNDP / BAM governance notes, Art. 24/43–44 transfers, and 72h breach workflow
 - [`sample_audit_evidence_pack.md`](./sample_audit_evidence_pack.md) — ToD vs. ToE framing, Quarterly UAR, Exception Tracker, and BCP RTO/RPO snapshot

@@ -32,7 +32,7 @@ The core idea behind this lab is **Zero-Trust** paired with practical **Defense-
 | **Host Hardening** | [`04_host_hardening/`](./04_host_hardening/) | `01_users_and_sudo.sh` through `07_audit_host_hardening.sh` (`C01`–`C10` read-only compliance auditor) |
 | **Ops & CI Automation** | [`05_ops_automation/`](./05_ops_automation/) | `orchestrate.sh`, `verify_tcp_roles.py`, `audit_chain_runner.py`, `backup_restore_drill.sh`, `run_ci_checks.sh` |
 | **GRC & Threat Analysis** | [`06_grc_compliance/`](./06_grc_compliance/) | `control_mapping_notes.md`, `stride_threat_analysis.md`, `ir_and_key_rotation_runbook.md`, `collect_audit_evidence.sh` |
-| **App Services** | [`07_app_services/`](./07_app_services/) | `vault_session_helper.py`, `banking_service.py`, `iam_soc_service.py`, `verify_integration.sh` |
+| **App Services** | [`07_app_services/`](./07_app_services/) | `vault_session_helper.py`, `banking_service.py`, `iam_soc_service.py`, `dsar_privacy_ops.py`, `verify_integration.sh` |
 | **Engineering Scratchpad** | [`scratchpad/`](./scratchpad/) | Real debugging notes: RLS policy iterations, concurrent `chain_seq` race trace, and CI `pg_dump` v17 vs PG 15 fix |
 | **CI Pipeline** | [`.github/workflows/securebank-ci.yml`](./.github/workflows/securebank-ci.yml) | 3-job CI workflow (`static-and-dryrun`, `live-db-runtime`, `live-ubuntu-hardening`) |
 
@@ -101,5 +101,5 @@ bash 05_ops_automation/orchestrate.sh --stage all --dry-run
 |---|---|---|
 | [`iso27001_soa_and_itgc_raci.md`](./06_grc_compliance/iso27001_soa_and_itgc_raci.md) | **ISO/IEC 27001:2022 SoA, ITGC & RACI** | Included/Excluded Annex A controls (`A.5`–`A.8`), Change/Access/Key-Custody Segregation of Duties gates, break-glass review, and RACI matrix |
 | [`risk_register_iso27005.md`](./06_grc_compliance/risk_register_iso27005.md) | **ISO/IEC 27005 Risk Register & Reality Check** | Inherent vs. residual banking risk scoring (`RSK-01`–`RSK-09`) plus candid production gap notes (PCI-DSS CDE tokenization boundary & FIPS 140-3 HSM/KMS) |
-| [`ropa_law0908_gdpr.md`](./06_grc_compliance/ropa_law0908_gdpr.md) | **Moroccan Law 09-08 & GDPR ROPA** | Art. 30 processing register (`ROPA-01`–`ROPA-05`), CNDP *Déclaration* vs. *Autorisation Préalable*, BAM resilience alignment, and `T+0`–`T+72h` breach workflow |
+| [`ropa_law0908_gdpr.md`](./06_grc_compliance/ropa_law0908_gdpr.md) | **Moroccan Law n° 09-08 & GDPR ROPA** | Technically aligned (Security-by-Design) with Law 09-08 Art. 23 & 24, with documented mappings for Art. 3, 4–5, 7–9, 12 (`Autorisation Préalable` for CIN/interconnection under Art. 12-1(e)–(f)), and 43–44 (cross-border transfers), plus BAM alignment & `T+0`–`T+72h` breach workflow |
 | [`sample_audit_evidence_pack.md`](./06_grc_compliance/sample_audit_evidence_pack.md) | **IT Audit Evidence Pack (ToD vs. ToE)** | Simulated Quarterly UAR (`agent_casa_01` / `advisor_rabat_02`), Exception Remediation Tracker, and BCP RTO/RPO vs. live 3-job CI evidence |

@@ -2,6 +2,7 @@
 
 **Author:** Moad Morchid (MGSI, ENSAO)  
 **Scope:** Working engineering notebook mapping regulatory clauses to exact PostgreSQL 15+ objects (`03_database_core/`), Ubuntu Server 22.04/24.04 hardening scripts (`04_host_hardening/`), operational automation (`05_ops_automation/`), and app service helpers (`07_app_services/`).  
+**Law 09-08 Audit Positioning:** Technically aligned (Security-by-Design) with Law 09-08 Articles 23 & 24, with documented governance mappings for Art. 3, 4–5, 7–9, 12, and 43–44.  
 **Hygiene Rule:** Zero hardcoded passwords, DEKs, HMAC keys, or production host IPs appear anywhere in these notes or referenced code.
 
 ---
@@ -82,10 +83,12 @@
 
 ---
 
-## 2. Moroccan Law 09-08 & GDPR Governance Takeaways
+## 2. Moroccan Law n° 09-08 (Dahir n° 1-09-15 / CNDP) & GDPR Governance Takeaways
 
-- **Proportionality & Minimization (Law 09-08 Art. 3 / GDPR Art. 5(1)(c)):** Branch workflows query `06_masked_views.sql` (`masked_email`, `masked_phone`, `masked_account_number`, `masked_pan`), while `audit.audit_log` scrubs all PII and `enc_*` attributes to `'[REDACTED]'`.
-- **Lawfulness, CNDP Governance & Erasure vs. Retention (Law 09-08 Art. 5, 10 / GDPR Art. 17, 6(1)(c), 30):** Splitting operational `banking`, `iam`, and pseudonymized `audit` schemas lets a bank satisfy a GDPR Art. 17 erasure request on client PII without breaking legal financial audit retention (GDPR Art. 6(1)(c)) or invalidating the WORM hash chain.
+- **Audit Positioning:** This lab is **technically aligned (Security-by-Design) with Law 09-08 Articles 23 & 24, with documented governance mappings for Art. 3, 4–5, 7–9, 12, and 43–44.**
+- **CNDP *Autorisation Préalable* (Art. 12-1(e) & (f)):** Under Law 09-08 Art. 12-1(e) & (f), Moroccan banking KYC processing that stores the National Identity Card number (**CIN**, `banking.client.enc_cin`) or interconnects files (core banking + fraud/IAM) requires a full CNDP **Autorisation Préalable**, NOT merely a *déclaration préalable*.
+- **Proportionality, Retention & Erasure vs. WORM Ledger (Art. 3, 7–9 / GDPR Art. 5(1)(c), 17, 6(1)(c)):** Branch workflows query `06_masked_views.sql` (`masked_email`, `masked_phone`, `masked_account_number`, `masked_pan`), while `audit.audit_log` stores **only non-identifying surrogate UUIDs** (`actor_id` — never raw names, CINs, or emails, scrubbed via `fn_scrub_audit_jsonb()`). Operational PII can therefore be anonymized/crypto-shredded upon retention expiry (Art. 3) or an Article 8 erasure request without breaking the immutable HMAC-SHA256 hash chain—demonstrated via [`07_app_services/dsar_privacy_ops.py`](../07_app_services/dsar_privacy_ops.py) (`--mode export-dsar`, `--mode lock-or-anonymize`, `--mode retention-audit`).
+- **Cross-Border Transfers & Sub-Processors (Law 09-08 Art. 24, 43 & 44):** Off-site backups (`backup_restore_drill.sh`), managed databases, or remote TLS `rsyslog`/SIEM endpoints hosted outside Morocco require either in-Morocco hosting or prior **CNDP transfer authorization** (Art. 43 & 44), backed by written **Article 24** confidentiality/security clauses with every sub-processor.
 - **Breach Readiness (GDPR Art. 33 / Law 09-08 Art. 23):** Tamper detection (`audit.fn_verify_audit_chain()`), `audit.incident` tracking, TLS-spooled SIEM forwarding (`05_auditd_rsyslog.sh`), Runbook 3 (`ir_and_key_rotation_runbook.md`), and the 72-hour notification workflow ([`ropa_law0908_gdpr.md`](./ropa_law0908_gdpr.md)) support deterministic detection and escalation.
 - **PCI-DSS CDE Scope Note (Lab vs. Production):** Storing `pgcrypto`-encrypted PANs (`enc_card_number`) in `banking.card` is a lab demonstration of column encryption and masking; in production, raw PAN storage must be offloaded to a dedicated PCI Payment Vault / Tokenization Service so the core database remains out of CDE scope (see [`risk_register_iso27005.md`](./risk_register_iso27005.md#21-pci-dss-cde-scope-bankingcardenc_card_number)).
 

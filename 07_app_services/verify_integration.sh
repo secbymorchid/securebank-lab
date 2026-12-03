@@ -31,7 +31,7 @@ Usage: verify_integration.sh [OPTIONS]
 
 Verify LF line endings (CR_BYTES=0) across 07_app_services/, run bash -n
 on verify_integration.sh, run py_compile on all app service Python scripts, and
-verify --help / --dry-run across all three service modules.
+verify --help / --dry-run across all four service modules.
 
 Options:
   --dry-run   Print planned verification steps without executing them
@@ -77,7 +77,7 @@ main() {
         log "[DRY-RUN] Check CR_BYTES=0 across all files in ${SCRIPT_DIR}"
         log "[DRY-RUN] Run bash -n on ${SCRIPT_DIR}/verify_integration.sh"
         log "[DRY-RUN] Run python -m py_compile on ${SCRIPT_DIR}/*.py"
-        log "[DRY-RUN] Run --help and --dry-run on vault_session_helper.py, banking_service.py, and iam_soc_service.py"
+        log "[DRY-RUN] Run --help and --dry-run on vault_session_helper.py, banking_service.py, iam_soc_service.py, and dsar_privacy_ops.py"
         exit 0
     fi
 
@@ -104,13 +104,14 @@ main() {
         "${SCRIPT_DIR}/vault_session_helper.py"
         "${SCRIPT_DIR}/banking_service.py"
         "${SCRIPT_DIR}/iam_soc_service.py"
+        "${SCRIPT_DIR}/dsar_privacy_ops.py"
     )
     for f in "${py_scripts[@]}"; do
         "${py_bin}" -m py_compile "${f}"
         log "  [OK] py_compile: $(basename "${f}")"
     done
 
-    log "4. Running --help and --dry-run checks on all 3 Python scripts"
+    log "4. Running --help and --dry-run checks on all 4 Python scripts"
     for f in "${py_scripts[@]}"; do
         "${py_bin}" "${f}" --help >/dev/null
         "${py_bin}" "${f}" --dry-run >/dev/null

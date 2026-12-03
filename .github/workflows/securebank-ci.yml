@@ -128,7 +128,9 @@ jobs:
         run: |
           bash 05_ops_automation/backup_restore_drill.sh --dbname securebank --backup-dir /tmp/sb_backups
 
-      - name: Run live Phase 7 vault, banking & IAM/SOC psycopg smoke checks
+      - name: Run live Phase 7 vault, banking, IAM/SOC & DSAR privacy psycopg smoke checks
+        env:
+          PGPASSWORD: ${{ format('ci-ephemeral-{0}-{1}', github.run_id, github.run_attempt) }}
         run: |
           set -euo pipefail
           python3 07_app_services/vault_session_helper.py --purpose banking-dek --emit-sql-preview
@@ -139,6 +141,9 @@ jobs:
           python3 07_app_services/iam_soc_service.py --mode iam-lookup --host 127.0.0.1 --port 5432 --dbname securebank
           python3 07_app_services/iam_soc_service.py --mode iam-user --user-id 1 --actor-id 00000000-0000-4000-8000-000000000003 --host 127.0.0.1 --port 5432 --dbname securebank
           python3 07_app_services/iam_soc_service.py --mode soc-audit --host 127.0.0.1 --port 5432 --dbname securebank
+          python3 07_app_services/dsar_privacy_ops.py --mode export-dsar --client-id 1 --actor-id 00000000-0000-4000-8000-000000000001 --host 127.0.0.1 --port 5432 --dbname securebank
+          python3 07_app_services/dsar_privacy_ops.py --mode lock-or-anonymize --seed-ephemeral-client --rollback --host 127.0.0.1 --port 5432 --dbname securebank --user postgres
+          python3 07_app_services/dsar_privacy_ops.py --mode retention-audit --retention-days 365 --host 127.0.0.1 --port 5432 --dbname securebank --user postgres
 
       - name: Seed live audit event, verify HMAC chain & anchor checkpoint
         env:
