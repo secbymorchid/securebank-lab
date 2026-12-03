@@ -1,0 +1,3 @@
+# Review 6 — 06_compliance_grc/ (Phase Freeze)
+- Status: Phase Freeze — Verified
+- Verified: `01_compliance_matrix.md` maps controls `SB-GRC-01`–`SB-GRC-12` to ISO/IEC 27001:2022, PCI-DSS v4.0, RGPD, and Moroccan Law 09-08; `02_stride_threat_model.md` cross-links Phase 2 DFD (`02_architecture/threat_model_stride.md`) and documents trust boundaries + Residual Risk Register (`RR-01`–`RR-04`); `03_incident_and_rotation_runbooks.md` covers DEK/HMAC rotation, tamper IR, and backup/credential containment; `04_collect_evidence.sh` passed `CR_BYTES=0`, `bash -n`, `--help`, and `--dry-run` without reading secret env vars.

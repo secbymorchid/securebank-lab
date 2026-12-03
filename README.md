@@ -1,8 +1,8 @@
 # securebank-lab
 
+[![CI: SecureBank CI](https://github.com/secbymorchid/securebank-lab/actions/workflows/securebank-ci.yml/badge.svg)](https://github.com/secbymorchid/securebank-lab/actions/workflows/securebank-ci.yml)
 [![Database: PostgreSQL 15](https://img.shields.io/badge/PostgreSQL%2015-RBAC%20%2B%20RLS%20%2B%20pgcrypto-336791?style=flat-square)](./03_secure_db/00_deploy_all.sql)
 [![Host OS: Ubuntu 22.04 / 24.04 LTS](https://img.shields.io/badge/Ubuntu-22.04%20%2F%2024.04%20LTS-E95420?style=flat-square)](./04_linux_hardening/07_verify_hardening.sh)
-[![CI: GitHub Actions](https://img.shields.io/badge/CI-ShellCheck%20%2B%20PG15%2030%20Tests-2ea44f?style=flat-square)](./.github/workflows/securebank-ci.yml)
 
 Defense-in-depth retail banking security engineering lab covering data modeling, threat modeling, hardened PostgreSQL 15+ internals, Ubuntu Server 22.04/24.04 LTS host hardening, operational & CI automation, GRC governance, and least-privilege service integration — built with **zero hardcoded secrets**.
 

@@ -1,0 +1,4 @@
+# Review 5 — 05_automation/ & .github/workflows/securebank-ci.yml (Phase Freeze)
+- Status: Phase Freeze — CI & Dry-Run Verified
+- Verified: `orchestrate.sh`, `verify_tcp_roles.py`, `audit_chain_runner.py`, `backup_restore_drill.sh`, and `run_ci_checks.sh` passed `CR_BYTES=0`, `bash -n`, `python3 -m py_compile`, `--help`, and `--dry-run` checks with zero hardcoded secrets; `.github/workflows/securebank-ci.yml` passed both `Shell, Python & Dry-Run Checks` (`shellcheck` + `run_ci_checks.sh`) and `PostgreSQL 15 Idempotency & 30-Test Suite` (two-pass `00_deploy_all.sql` on `postgres:15`) in GitHub Actions run `47140920726`.
+- Pending (v1.1): Live multi-role TCP SCRAM verification (`verify_tcp_roles.py`) and live `pg_dump`/`pg_restore` drill (`backup_restore_drill.sh`) against a provisioned Ubuntu + PostgreSQL 15 host.

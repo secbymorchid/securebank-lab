@@ -1,0 +1,4 @@
+# Review 4.2–4.7 — 04_linux_hardening/02_ssh_hardening.sh through 07_verify_hardening.sh (Phase Freeze)
+- Status: Phase Freeze — Static, ShellCheck & Dry-Run Verified (Live Ubuntu Host Pending)
+- Verified: Zero hardcoded secrets or production IPs; `CR_BYTES=0`, `bash -n`, `--help`, and `--dry-run` passed across `02`–`07` under Git Bash (`run_ci_checks.sh` exit 0); `shellcheck` passed on `ubuntu-latest` in GitHub Actions CI run `47140920726`. Covers OpenSSH pubkey-only + `authorized_keys` lockout guard (`02`), UFW default-deny inbound/outbound + `sysctl` (`03`), Fail2Ban `postgresql-auth` + `sshd` (`04`), `auditd` + spooled TLS `rsyslog` (`05`), `/etc/cron.allow` + `ssl=on`/`TLSv1.3`/`scram-sha-256`/`log_statement='ddl'` (`06`), and read-only compliance auditor (`07`).
+- Pending (v1.1): Live root execution on a target Ubuntu 22.04/24.04 host (`07_verify_hardening.sh` live pass).
