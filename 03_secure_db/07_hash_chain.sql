@@ -38,9 +38,21 @@
 -- 1. Anti-Forking Constraints & WORM Checkpoint Table (`audit` Schema)
 -- =============================================================================
 
--- 1.1 Idempotently enforce linear uniqueness on `previous_hash` & `enc_log_hash`
+-- 1.1 Idempotently add post-lock `chain_seq` and enforce linear uniqueness
+ALTER TABLE audit.audit_log ADD COLUMN IF NOT EXISTS chain_seq BIGINT;
+
 DO $$
 BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_constraint
+        WHERE conname = 'uq_audit_log_chain_seq'
+          AND conrelid = 'audit.audit_log'::regclass
+    ) THEN
+        ALTER TABLE audit.audit_log
+            ADD CONSTRAINT uq_audit_log_chain_seq UNIQUE (chain_seq);
+    END IF;
+
     IF NOT EXISTS (
         SELECT 1
         FROM pg_catalog.pg_constraint
@@ -99,8 +111,16 @@ CREATE TRIGGER trg_audit_checkpoint_prevent_truncate
 -- =============================================================================
 
 -- 2.1 Deterministic canonical HMAC-SHA256 calculation over immutable log fields
+DROP FUNCTION IF EXISTS audit.fn_compute_row_hmac(
+    BIGINT, UUID, TEXT, TEXT, BIGINT, JSONB, JSONB, INET, TIMESTAMPTZ, TEXT, TEXT
+);
+DROP FUNCTION IF EXISTS audit.fn_compute_row_hmac(
+    BIGINT, BIGINT, UUID, TEXT, TEXT, BIGINT, JSONB, JSONB, INET, TIMESTAMPTZ, TEXT, TEXT
+);
+
 CREATE OR REPLACE FUNCTION audit.fn_compute_row_hmac(
     p_log_id         BIGINT,
+    p_chain_seq      BIGINT,
     p_actor_id       UUID,
     p_action_type    TEXT,
     p_target_entity  TEXT,
@@ -125,6 +145,7 @@ BEGIN
 
     v_payload := jsonb_build_array(
         p_log_id,
+        p_chain_seq,
         p_actor_id::TEXT,
         p_action_type,
         p_target_entity,
@@ -169,17 +190,19 @@ BEGIN
     PERFORM pg_advisory_xact_lock(772819401234567890);
 
     NEW.created_at := COALESCE(NEW.created_at, now());
+    NEW.chain_seq  := COALESCE((SELECT MAX(l.chain_seq) FROM audit.audit_log l), 0) + 1;
 
     SELECT l.enc_log_hash
     INTO v_prev_hash
     FROM audit.audit_log l
-    ORDER BY l.log_id DESC
+    ORDER BY l.chain_seq DESC
     LIMIT 1;
 
     NEW.previous_hash := COALESCE(v_prev_hash, repeat('0', 64));
 
     NEW.enc_log_hash := audit.fn_compute_row_hmac(
         NEW.log_id,
+        NEW.chain_seq,
         NEW.actor_id,
         NEW.action_type,
         NEW.target_entity,
@@ -219,12 +242,13 @@ SECURITY DEFINER
 SET search_path = audit, pg_catalog, public, pg_temp
 AS $$
 DECLARE
-    v_key            TEXT;
-    v_expected_prev  CHAR(64);
-    v_computed_hmac  CHAR(64);
-    v_count          BIGINT := 0;
-    v_row            audit.audit_log%ROWTYPE;
-    v_cp             RECORD;
+    v_key              TEXT;
+    v_expected_prev    CHAR(64);
+    v_computed_hmac    CHAR(64);
+    v_count            BIGINT := 0;
+    v_cp_actual_count  BIGINT;
+    v_row              audit.audit_log%ROWTYPE;
+    v_cp               RECORD;
 BEGIN
     v_key := current_setting('app.audit_hmac_key', true);
     IF v_key IS NULL OR char_length(btrim(v_key)) < 32 THEN
@@ -238,9 +262,23 @@ BEGIN
     FOR v_row IN
         SELECT *
         FROM audit.audit_log
-        ORDER BY log_id ASC
+        ORDER BY chain_seq ASC, log_id ASC
     LOOP
         v_count := v_count + 1;
+
+        IF v_row.chain_seq IS DISTINCT FROM v_count THEN
+            RETURN QUERY SELECT
+                FALSE,
+                v_count,
+                v_row.log_id,
+                format(
+                    'Non-contiguous chain_seq at log_id=%s: expected=%s, got=%s',
+                    v_row.log_id,
+                    v_count,
+                    v_row.chain_seq
+                );
+            RETURN;
+        END IF;
 
         IF v_row.previous_hash IS DISTINCT FROM v_expected_prev THEN
             RETURN QUERY SELECT
@@ -258,6 +296,7 @@ BEGIN
 
         v_computed_hmac := audit.fn_compute_row_hmac(
             v_row.log_id,
+            v_row.chain_seq,
             v_row.actor_id,
             v_row.action_type,
             v_row.target_entity,
@@ -285,12 +324,13 @@ BEGIN
         v_expected_prev := v_row.enc_log_hash;
     END LOOP;
 
-    -- Cross-check all external checkpoint anchors against live ledger rows
+    -- Cross-check all external checkpoint anchors against live ledger rows & counts
     FOR v_cp IN
         SELECT
             cp.checkpoint_id,
             cp.anchor_log_id,
             cp.anchor_log_hash,
+            cp.row_count,
             l.enc_log_hash AS actual_log_hash
         FROM audit.audit_checkpoint cp
         LEFT JOIN audit.audit_log l ON l.log_id = cp.anchor_log_id
@@ -307,6 +347,26 @@ BEGIN
                     v_cp.anchor_log_id,
                     v_cp.anchor_log_hash,
                     COALESCE(v_cp.actual_log_hash, '<MISSING>')
+                );
+            RETURN;
+        END IF;
+
+        SELECT COUNT(*)
+        INTO v_cp_actual_count
+        FROM audit.audit_log l
+        WHERE l.log_id <= v_cp.anchor_log_id;
+
+        IF v_cp_actual_count IS DISTINCT FROM v_cp.row_count THEN
+            RETURN QUERY SELECT
+                FALSE,
+                v_count,
+                v_cp.anchor_log_id,
+                format(
+                    'Checkpoint row_count mismatch at checkpoint_id=%s (anchor_log_id=%s): expected=%s, actual=%s',
+                    v_cp.checkpoint_id,
+                    v_cp.anchor_log_id,
+                    v_cp.row_count,
+                    v_cp_actual_count
                 );
             RETURN;
         END IF;
@@ -351,7 +411,7 @@ BEGIN
     SELECT l.log_id, l.enc_log_hash
     INTO v_anchor_log_id, v_anchor_log_hash
     FROM audit.audit_log l
-    ORDER BY l.log_id DESC
+    ORDER BY l.chain_seq DESC
     LIMIT 1;
 
     INSERT INTO audit.audit_checkpoint (
@@ -381,7 +441,7 @@ REVOKE ALL ON TABLE audit.audit_checkpoint FROM
     svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
 
 REVOKE ALL ON FUNCTION audit.fn_compute_row_hmac(
-    BIGINT, UUID, TEXT, TEXT, BIGINT, JSONB, JSONB, INET, TIMESTAMPTZ, TEXT, TEXT
+    BIGINT, BIGINT, UUID, TEXT, TEXT, BIGINT, JSONB, JSONB, INET, TIMESTAMPTZ, TEXT, TEXT
 ) FROM
     PUBLIC,
     role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer,

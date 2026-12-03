@@ -25,6 +25,11 @@
 --          bypassed as the view owner `postgres`).
 --        * `security_barrier = true` prevents untrusted/leaky caller predicates
 --          from being pushed below the view projection.
+--        * Application-layer routing note: `security_invoker = true` assumes
+--          applications query these masked views for branch workflows while
+--          raw `enc_iban` / `enc_card_number` columns remain DB-revoked from
+--          `role_branch_staff` (if hard DB-level masking on non-encrypted
+--          columns is required, switch to owner-defined `security_barrier` views).
 --   2. `audit.v_soc_iam_security_posture` is intentionally created
 --      `WITH (security_barrier = true)` using owner-defined projection
 --      (default `security_invoker = false`) over `iam.app_user` so that
@@ -32,6 +37,11 @@
 --      pseudonymized `actor_id` without ever receiving `USAGE` on schema `iam`
 --      or `SELECT` on `iam.app_user` (zero access to `username`, `email`,
 --      `enc_password_hash`, or `enc_mfa_secret`).
+--        * Non-superuser owner caveat: `audit.v_soc_iam_security_posture`
+--          relies on `postgres` superuser ownership to read `iam.app_user`
+--          under `FORCE ROW LEVEL SECURITY`; if production transfers view
+--          ownership to a non-superuser role, add an explicit owner SELECT
+--          RLS policy on `iam.app_user`.
 -- =============================================================================
 
 -- =============================================================================
@@ -188,10 +198,10 @@ CREATE POLICY rls_card_branch_select
             FROM banking.account a
             WHERE a.account_id = banking.card.account_id
               AND (
-                  a.agency_id = NULLIF(current_setting('app.current_agency_id', true), '')::BIGINT
+                  a.agency_id = CASE WHEN btrim(COALESCE(current_setting('app.current_agency_id', true), '')) ~ '^[0-9]+$' THEN btrim(current_setting('app.current_agency_id', true))::BIGINT END
                   OR (
                       NULLIF(current_setting('app.access_scope', true), '') = 'branch_kyc'
-                      AND a.client_id = NULLIF(current_setting('app.current_client_id', true), '')::BIGINT
+                      AND a.client_id = CASE WHEN btrim(COALESCE(current_setting('app.current_client_id', true), '')) ~ '^[0-9]+$' THEN btrim(current_setting('app.current_client_id', true))::BIGINT END
                   )
               )
         )

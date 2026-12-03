@@ -42,7 +42,7 @@ BEGIN
         TG_TABLE_SCHEMA,
         TG_TABLE_NAME
         USING ERRCODE = '42501',
-              HINT = 'audit.audit_log is an immutable append-only WORM ledger.';
+              HINT = TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME || ' is an immutable append-only WORM ledger.';
     RETURN NULL;
 END;
 $$;
@@ -95,7 +95,10 @@ BEGIN
         jsonb_object_agg(
             kv.key,
             CASE
-                WHEN kv.key IN ('first_name', 'last_name', 'email', 'phone', 'address')
+                WHEN kv.key IN (
+                    'first_name', 'last_name', 'email', 'phone', 'address',
+                    'username', 'account_number', 'user_agent', 'ip_address'
+                )
                   OR left(kv.key, 4) = 'enc_'
                 THEN to_jsonb('[REDACTED]'::TEXT)
                 ELSE kv.value
@@ -192,18 +195,10 @@ BEGIN
         v_ip_address := NULL;
     END IF;
 
-    -- Resolve target_id from single-column PK (NULL for composite PKs e.g. iam.role_user)
-    SELECT a.attname
-    INTO v_pk_col
-    FROM pg_catalog.pg_index i
-    JOIN pg_catalog.pg_attribute a
-      ON a.attrelid = i.indrelid
-     AND a.attnum = i.indkey[0]
-    WHERE i.indrelid = TG_RELID
-      AND i.indisprimary
-      AND i.indnkeyatts = 1;
-
-    IF v_pk_col IS NOT NULL THEN
+    -- Resolve target_id from trigger argument PK column (NULL when omitted for composite PKs)
+    v_target_id := NULL;
+    IF TG_NARGS >= 1 AND NULLIF(btrim(TG_ARGV[0]), '') IS NOT NULL THEN
+        v_pk_col := btrim(TG_ARGV[0]);
         v_target_id_raw := NULLIF(btrim(v_target_row ->> v_pk_col), '');
         IF v_target_id_raw IS NOT NULL THEN
             BEGIN
@@ -255,53 +250,81 @@ DROP TRIGGER IF EXISTS trg_audit_account_dml ON banking.account;
 CREATE TRIGGER trg_audit_account_dml
     AFTER INSERT OR UPDATE OR DELETE ON banking.account
     FOR EACH ROW
-    EXECUTE FUNCTION audit.fn_log_dml_change();
+    EXECUTE FUNCTION audit.fn_log_dml_change('account_id');
 
 -- 4.2 banking.transaction
 DROP TRIGGER IF EXISTS trg_audit_transaction_dml ON banking.transaction;
 CREATE TRIGGER trg_audit_transaction_dml
     AFTER INSERT OR UPDATE OR DELETE ON banking.transaction
     FOR EACH ROW
-    EXECUTE FUNCTION audit.fn_log_dml_change();
+    EXECUTE FUNCTION audit.fn_log_dml_change('transaction_id');
 
 -- 4.3 banking.card
 DROP TRIGGER IF EXISTS trg_audit_card_dml ON banking.card;
 CREATE TRIGGER trg_audit_card_dml
     AFTER INSERT OR UPDATE OR DELETE ON banking.card
     FOR EACH ROW
-    EXECUTE FUNCTION audit.fn_log_dml_change();
+    EXECUTE FUNCTION audit.fn_log_dml_change('card_id');
 
 -- 4.4 banking.client
 DROP TRIGGER IF EXISTS trg_audit_client_dml ON banking.client;
 CREATE TRIGGER trg_audit_client_dml
     AFTER INSERT OR UPDATE OR DELETE ON banking.client
     FOR EACH ROW
-    EXECUTE FUNCTION audit.fn_log_dml_change();
+    EXECUTE FUNCTION audit.fn_log_dml_change('client_id');
 
 -- 4.5 banking.kyc_document
 DROP TRIGGER IF EXISTS trg_audit_kyc_document_dml ON banking.kyc_document;
 CREATE TRIGGER trg_audit_kyc_document_dml
     AFTER INSERT OR UPDATE OR DELETE ON banking.kyc_document
     FOR EACH ROW
-    EXECUTE FUNCTION audit.fn_log_dml_change();
+    EXECUTE FUNCTION audit.fn_log_dml_change('kyc_id');
 
--- 4.6 iam.app_user
+-- 4.6 banking.beneficiary
+DROP TRIGGER IF EXISTS trg_audit_beneficiary_dml ON banking.beneficiary;
+CREATE TRIGGER trg_audit_beneficiary_dml
+    AFTER INSERT OR UPDATE OR DELETE ON banking.beneficiary
+    FOR EACH ROW
+    EXECUTE FUNCTION audit.fn_log_dml_change('beneficiary_id');
+
+-- 4.7 iam.app_user
 DROP TRIGGER IF EXISTS trg_audit_app_user_dml ON iam.app_user;
 CREATE TRIGGER trg_audit_app_user_dml
     AFTER INSERT OR UPDATE OR DELETE ON iam.app_user
     FOR EACH ROW
-    EXECUTE FUNCTION audit.fn_log_dml_change();
+    EXECUTE FUNCTION audit.fn_log_dml_change('user_id');
 
--- 4.7 iam.session
+-- 4.8 iam.session
 DROP TRIGGER IF EXISTS trg_audit_session_dml ON iam.session;
 CREATE TRIGGER trg_audit_session_dml
     AFTER INSERT OR UPDATE OR DELETE ON iam.session
     FOR EACH ROW
-    EXECUTE FUNCTION audit.fn_log_dml_change();
+    EXECUTE FUNCTION audit.fn_log_dml_change('session_id');
 
--- 4.8 iam.role_user (composite PK -> target_id logs as NULL)
+-- 4.9 iam.role_user (composite PK -> target_id logs as NULL)
 DROP TRIGGER IF EXISTS trg_audit_role_user_dml ON iam.role_user;
 CREATE TRIGGER trg_audit_role_user_dml
     AFTER INSERT OR UPDATE OR DELETE ON iam.role_user
+    FOR EACH ROW
+    EXECUTE FUNCTION audit.fn_log_dml_change();
+
+-- 4.10 iam.role
+DROP TRIGGER IF EXISTS trg_audit_role_dml ON iam.role;
+CREATE TRIGGER trg_audit_role_dml
+    AFTER INSERT OR UPDATE OR DELETE ON iam.role
+    FOR EACH ROW
+    EXECUTE FUNCTION audit.fn_log_dml_change('role_id');
+
+-- 4.11 iam.permission
+DROP TRIGGER IF EXISTS trg_audit_permission_dml ON iam.permission;
+CREATE TRIGGER trg_audit_permission_dml
+    AFTER INSERT OR UPDATE OR DELETE ON iam.permission
+    FOR EACH ROW
+    EXECUTE FUNCTION audit.fn_log_dml_change('permission_id');
+
+-- 4.12 iam.permission_role (composite PK -> target_id logs as NULL)
+DROP TRIGGER IF EXISTS trg_audit_permission_role_dml ON iam.permission_role;
+CREATE TRIGGER trg_audit_permission_role_dml
+    AFTER INSERT OR UPDATE OR DELETE ON iam.permission_role
     FOR EACH ROW
     EXECUTE FUNCTION audit.fn_log_dml_change();

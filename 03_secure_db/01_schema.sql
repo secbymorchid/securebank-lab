@@ -344,9 +344,27 @@ CREATE TABLE IF NOT EXISTS iam.session (
     CONSTRAINT uq_session_enc_token_hash UNIQUE (enc_token_hash),
     CONSTRAINT fk_session_app_user
         FOREIGN KEY (user_id) REFERENCES iam.app_user (user_id)
-        ON DELETE CASCADE,
+        ON DELETE RESTRICT,
     CONSTRAINT ck_session_expiry_after_creation CHECK (expires_at > created_at)
 );
+
+-- Idempotent migration guard for existing databases created with ON DELETE CASCADE
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_constraint
+        WHERE conname = 'fk_session_app_user'
+          AND conrelid = 'iam.session'::regclass
+          AND confdeltype <> 'r'
+    ) THEN
+        ALTER TABLE iam.session DROP CONSTRAINT fk_session_app_user;
+        ALTER TABLE iam.session
+            ADD CONSTRAINT fk_session_app_user
+            FOREIGN KEY (user_id) REFERENCES iam.app_user (user_id)
+            ON DELETE RESTRICT;
+    END IF;
+END $$;
 
 -- =============================================================================
 -- SCHEMA 3: audit (Immutable WORM Audit Ledger & SOC Incidents — 2 Tables)

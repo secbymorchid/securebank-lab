@@ -24,7 +24,7 @@
 --       * `app.iam_dek`         : Active AES-256 DEK for `iam.app_user.enc_mfa_secret`
 --       * `app.banking_dek_old` : Previous banking DEK during PCI-DSS key rotation
 --       * `app.iam_dek_old`     : Previous IAM DEK during key rotation
---   - All helpers enforce `'cipher-algo=aes256, compress-algo=0'` (AES-256 with
+--   - All helpers enforce `'cipher-algo=aes256, compress-algo=0, s2k-digest-algo=sha256'` (AES-256 with
 --     compression disabled to mitigate compression side-channel leakage) and
 --     fail closed with SQLSTATE `22023` when the required DEK GUC is missing,
 --     blank, or shorter than 32 characters.
@@ -54,7 +54,7 @@ DECLARE
     v_dek TEXT;
 BEGIN
     v_dek := current_setting('app.banking_dek', true);
-    IF v_dek IS NULL OR btrim(v_dek) = '' OR char_length(v_dek) < 32 THEN
+    IF v_dek IS NULL OR btrim(v_dek) = '' OR char_length(btrim(v_dek)) < 32 THEN
         RAISE EXCEPTION
             'Missing or insufficient DEK in session GUC "app.banking_dek" (minimum 32 characters required).'
             USING ERRCODE = '22023';
@@ -67,7 +67,7 @@ BEGIN
     RETURN public.pgp_sym_encrypt(
         p_plaintext,
         v_dek,
-        'cipher-algo=aes256, compress-algo=0'
+        'cipher-algo=aes256, compress-algo=0, s2k-digest-algo=sha256'
     );
 END;
 $$;
@@ -83,7 +83,7 @@ DECLARE
     v_dek TEXT;
 BEGIN
     v_dek := current_setting('app.banking_dek', true);
-    IF v_dek IS NULL OR btrim(v_dek) = '' OR char_length(v_dek) < 32 THEN
+    IF v_dek IS NULL OR btrim(v_dek) = '' OR char_length(btrim(v_dek)) < 32 THEN
         RAISE EXCEPTION
             'Missing or insufficient DEK in session GUC "app.banking_dek" (minimum 32 characters required).'
             USING ERRCODE = '22023';
@@ -110,14 +110,14 @@ DECLARE
     v_plaintext  TEXT;
 BEGIN
     v_dek_old := current_setting('app.banking_dek_old', true);
-    IF v_dek_old IS NULL OR btrim(v_dek_old) = '' OR char_length(v_dek_old) < 32 THEN
+    IF v_dek_old IS NULL OR btrim(v_dek_old) = '' OR char_length(btrim(v_dek_old)) < 32 THEN
         RAISE EXCEPTION
             'Missing or insufficient DEK in session GUC "app.banking_dek_old" (minimum 32 characters required).'
             USING ERRCODE = '22023';
     END IF;
 
     v_dek_new := current_setting('app.banking_dek', true);
-    IF v_dek_new IS NULL OR btrim(v_dek_new) = '' OR char_length(v_dek_new) < 32 THEN
+    IF v_dek_new IS NULL OR btrim(v_dek_new) = '' OR char_length(btrim(v_dek_new)) < 32 THEN
         RAISE EXCEPTION
             'Missing or insufficient DEK in session GUC "app.banking_dek" (minimum 32 characters required).'
             USING ERRCODE = '22023';
@@ -132,7 +132,7 @@ BEGIN
     RETURN public.pgp_sym_encrypt(
         v_plaintext,
         v_dek_new,
-        'cipher-algo=aes256, compress-algo=0'
+        'cipher-algo=aes256, compress-algo=0, s2k-digest-algo=sha256'
     );
 END;
 $$;
@@ -153,7 +153,7 @@ DECLARE
     v_dek TEXT;
 BEGIN
     v_dek := current_setting('app.iam_dek', true);
-    IF v_dek IS NULL OR btrim(v_dek) = '' OR char_length(v_dek) < 32 THEN
+    IF v_dek IS NULL OR btrim(v_dek) = '' OR char_length(btrim(v_dek)) < 32 THEN
         RAISE EXCEPTION
             'Missing or insufficient DEK in session GUC "app.iam_dek" (minimum 32 characters required).'
             USING ERRCODE = '22023';
@@ -168,7 +168,7 @@ BEGIN
     RETURN public.pgp_sym_encrypt(
         p_totp_seed,
         v_dek,
-        'cipher-algo=aes256, compress-algo=0'
+        'cipher-algo=aes256, compress-algo=0, s2k-digest-algo=sha256'
     );
 END;
 $$;
@@ -184,7 +184,7 @@ DECLARE
     v_dek TEXT;
 BEGIN
     v_dek := current_setting('app.iam_dek', true);
-    IF v_dek IS NULL OR btrim(v_dek) = '' OR char_length(v_dek) < 32 THEN
+    IF v_dek IS NULL OR btrim(v_dek) = '' OR char_length(btrim(v_dek)) < 32 THEN
         RAISE EXCEPTION
             'Missing or insufficient DEK in session GUC "app.iam_dek" (minimum 32 characters required).'
             USING ERRCODE = '22023';
@@ -211,14 +211,14 @@ DECLARE
     v_totp_seed  TEXT;
 BEGIN
     v_dek_old := current_setting('app.iam_dek_old', true);
-    IF v_dek_old IS NULL OR btrim(v_dek_old) = '' OR char_length(v_dek_old) < 32 THEN
+    IF v_dek_old IS NULL OR btrim(v_dek_old) = '' OR char_length(btrim(v_dek_old)) < 32 THEN
         RAISE EXCEPTION
             'Missing or insufficient DEK in session GUC "app.iam_dek_old" (minimum 32 characters required).'
             USING ERRCODE = '22023';
     END IF;
 
     v_dek_new := current_setting('app.iam_dek', true);
-    IF v_dek_new IS NULL OR btrim(v_dek_new) = '' OR char_length(v_dek_new) < 32 THEN
+    IF v_dek_new IS NULL OR btrim(v_dek_new) = '' OR char_length(btrim(v_dek_new)) < 32 THEN
         RAISE EXCEPTION
             'Missing or insufficient DEK in session GUC "app.iam_dek" (minimum 32 characters required).'
             USING ERRCODE = '22023';
@@ -233,7 +233,7 @@ BEGIN
     RETURN public.pgp_sym_encrypt(
         v_totp_seed,
         v_dek_new,
-        'cipher-algo=aes256, compress-algo=0'
+        'cipher-algo=aes256, compress-algo=0, s2k-digest-algo=sha256'
     );
 END;
 $$;

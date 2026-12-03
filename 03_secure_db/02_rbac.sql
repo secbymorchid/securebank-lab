@@ -95,6 +95,10 @@ ALTER ROLE svc_branch SET search_path = banking, pg_temp;
 ALTER ROLE svc_soc    SET search_path = audit, pg_temp;
 ALTER ROLE svc_audit  SET search_path = audit, pg_temp;
 
+-- Enforce strict 1-to-1 group membership on re-runs
+REVOKE role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer
+    FROM svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
+
 -- Bind each LOGIN service role to its single corresponding NOLOGIN group role
 GRANT role_app_api      TO svc_api;
 GRANT role_iam_auth     TO svc_iam;
@@ -160,9 +164,18 @@ TO role_app_api;
 
 GRANT SELECT ON
     banking.agency,
-    banking.product,
-    banking.employee
+    banking.product
 TO role_app_api;
+
+GRANT SELECT (
+    employee_id,
+    agency_id,
+    employee_code,
+    first_name,
+    last_name,
+    role_title,
+    created_at
+) ON banking.employee TO role_app_api;
 
 GRANT USAGE, SELECT ON SEQUENCE
     banking.client_client_id_seq,
@@ -212,10 +225,30 @@ GRANT USAGE ON SCHEMA banking TO role_branch_staff;
 GRANT SELECT ON
     banking.agency,
     banking.product,
-    banking.account,
-    banking.beneficiary,
     banking.transaction
 TO role_branch_staff;
+
+GRANT SELECT (
+    account_id,
+    client_id,
+    agency_id,
+    product_id,
+    account_number,
+    balance,
+    currency,
+    account_type,
+    status,
+    created_at
+) ON banking.account TO role_branch_staff;
+
+GRANT SELECT (
+    beneficiary_id,
+    client_id,
+    name,
+    bank_name,
+    is_active,
+    created_at
+) ON banking.beneficiary TO role_branch_staff;
 
 GRANT SELECT (
     client_id,
@@ -287,5 +320,16 @@ BEGIN
     IF to_regclass('audit.incident') IS NOT NULL THEN
         EXECUTE 'GRANT INSERT ON audit.incident TO role_audit_writer';
         EXECUTE 'GRANT USAGE ON SEQUENCE audit.incident_incident_id_seq TO role_audit_writer';
+    END IF;
+END $$;
+
+-- Explicit TRUNCATE lockdown on WORM audit tables across all 10 managed roles
+DO $$
+BEGIN
+    IF to_regclass('audit.audit_log') IS NOT NULL THEN
+        EXECUTE 'REVOKE TRUNCATE ON audit.audit_log FROM PUBLIC, role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer, svc_api, svc_iam, svc_branch, svc_soc, svc_audit';
+    END IF;
+    IF to_regclass('audit.incident') IS NOT NULL THEN
+        EXECUTE 'REVOKE TRUNCATE ON audit.incident FROM PUBLIC, role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer, svc_api, svc_iam, svc_branch, svc_soc, svc_audit';
     END IF;
 END $$;

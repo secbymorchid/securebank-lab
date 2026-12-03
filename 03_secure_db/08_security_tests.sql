@@ -30,6 +30,21 @@
 BEGIN;
 
 -- =============================================================================
+-- 0. Empty-Ledger Precondition Guard
+-- =============================================================================
+DO $$
+DECLARE
+    v_existing BIGINT;
+BEGIN
+    SELECT COUNT(*) INTO v_existing FROM audit.audit_log;
+    IF v_existing > 0 THEN
+        RAISE EXCEPTION
+            'Precondition failed: audit.audit_log must be empty before running 08_security_tests.sql (found % rows).',
+            v_existing;
+    END IF;
+END $$;
+
+-- =============================================================================
 -- 1. Ephemeral Test Result & Context Tables (`pg_temp`, Zero Persistent Data)
 -- =============================================================================
 CREATE TEMP TABLE pg_temp.security_test_results (
@@ -482,6 +497,9 @@ BEGIN
         AND v_log_row.new_value ->> 'last_name' = '[REDACTED]'
         AND v_log_row.old_value ->> 'enc_cin' = '[REDACTED]'
         AND v_log_row.new_value ->> 'enc_cin' = '[REDACTED]'
+        AND v_log_row.old_value::TEXT NOT LIKE '%611223344%'
+        AND v_log_row.new_value::TEXT NOT LIKE '%699999999%'
+        AND v_log_row.new_value::TEXT NOT LIKE '%amina.elfassi%'
     );
     PERFORM pg_temp.record_test('T10', '3.4 WORM/Audit', 'svc_api UPDATE emits audit row with all PII/enc_* REDACTED', v_ok, format('log_id=%s, actor=%s', v_log_row.log_id, v_log_row.actor_id));
 
@@ -732,10 +750,17 @@ BEGIN
     v_priv1 := (v_cnt = 0);
 
     PERFORM set_config('app.current_agency_id', v_ctx.agency1_id::TEXT, true);
-    SELECT masked_email, masked_phone INTO v_m_email, v_m_phone FROM banking.v_branch_client_masked;
-    SELECT masked_account_number INTO v_m_acct FROM banking.v_branch_account_masked;
-    SELECT masked_pan INTO v_m_pan FROM banking.v_branch_card_masked;
-    v_priv2 := (
+    SELECT count(*) INTO v_cnt FROM banking.v_branch_client_masked;
+    v_priv2 := (v_cnt = 1);
+    SELECT count(*) INTO v_cnt FROM banking.v_branch_account_masked;
+    v_priv2 := v_priv2 AND (v_cnt = 1);
+    SELECT count(*) INTO v_cnt FROM banking.v_branch_card_masked;
+    v_priv2 := v_priv2 AND (v_cnt = 1);
+
+    SELECT masked_email, masked_phone INTO STRICT v_m_email, v_m_phone FROM banking.v_branch_client_masked;
+    SELECT masked_account_number INTO STRICT v_m_acct FROM banking.v_branch_account_masked;
+    SELECT masked_pan INTO STRICT v_m_pan FROM banking.v_branch_card_masked;
+    v_priv2 := v_priv2 AND (
         v_m_email = 'a***@securebank.ma'
         AND v_m_phone = '*********9999'
         AND v_m_acct = '****4567'
@@ -834,8 +859,10 @@ BEGIN
     -- -------------------------------------------------------------------------
     SELECT log_id INTO v_mid_log_id
     FROM audit.audit_log
+    WHERE target_entity = 'banking.account'
+      AND target_id = v_ctx.account1_id
     ORDER BY log_id ASC
-    OFFSET 1 LIMIT 1;
+    LIMIT 1;
 
     BEGIN
         ALTER TABLE audit.audit_log DISABLE TRIGGER trg_audit_log_prevent_row_mutation;
@@ -893,6 +920,171 @@ BEGIN
     END;
     RESET ROLE;
     PERFORM pg_temp.record_test('T25', '3.7 HMAC Chain', 'Unauthorized verify/checkpoint calls denied (42501)', v_priv1 AND v_priv2 AND v_priv3, format('api_verify=%s, audit_verify=%s, soc_cp=%s', v_priv1, v_priv2, v_priv3));
+
+    -- -------------------------------------------------------------------------
+    -- T26 (3.3 RLS Hardening): Malformed non-numeric/non-UUID GUCs -> 0 rows, no 22P02
+    -- -------------------------------------------------------------------------
+    PERFORM set_config('app.current_client_id', 'not-a-num', true);
+    SET LOCAL ROLE svc_api;
+    SELECT count(*) INTO v_cnt FROM banking.client;
+    v_priv1 := (v_cnt = 0);
+    RESET ROLE;
+
+    PERFORM set_config('app.current_agency_id', 'bad', true);
+    SET LOCAL ROLE svc_branch;
+    SELECT count(*) INTO v_cnt FROM banking.account;
+    v_priv2 := (v_cnt = 0);
+    RESET ROLE;
+
+    PERFORM set_config('app.current_user_id', 'bad', true);
+    PERFORM set_config('app.current_actor_id', 'not-a-uuid', true);
+    PERFORM set_config('app.auth_lookup', '', true);
+    SET LOCAL ROLE svc_iam;
+    SELECT count(*) INTO v_cnt FROM iam.app_user;
+    v_priv3 := (v_cnt = 0);
+    RESET ROLE;
+    PERFORM pg_temp.record_test('T26', '3.3 RLS', 'Malformed non-numeric/non-UUID GUCs fail closed with 0 rows (no 22P02)', v_priv1 AND v_priv2 AND v_priv3, format('api_bad=%s, branch_bad=%s, iam_bad=%s', v_priv1, v_priv2, v_priv3));
+
+    -- -------------------------------------------------------------------------
+    -- T27 (3.2 RBAC Hardening): Sensitive enc_* columns denied to svc_api & svc_branch
+    -- -------------------------------------------------------------------------
+    v_priv1 := FALSE;
+    BEGIN
+        PERFORM set_config('app.current_agency_id', v_ctx.agency1_id::TEXT, true);
+        SET LOCAL ROLE svc_api;
+        PERFORM enc_salary FROM banking.employee LIMIT 1;
+    EXCEPTION WHEN SQLSTATE '42501' THEN v_priv1 := TRUE;
+    END;
+    RESET ROLE;
+
+    v_priv2 := FALSE;
+    BEGIN
+        PERFORM set_config('app.current_agency_id', v_ctx.agency1_id::TEXT, true);
+        SET LOCAL ROLE svc_branch;
+        PERFORM enc_iban FROM banking.account LIMIT 1;
+    EXCEPTION WHEN SQLSTATE '42501' THEN v_priv2 := TRUE;
+    END;
+    RESET ROLE;
+
+    v_priv3 := FALSE;
+    BEGIN
+        PERFORM set_config('app.current_agency_id', v_ctx.agency1_id::TEXT, true);
+        SET LOCAL ROLE svc_branch;
+        PERFORM enc_iban FROM banking.beneficiary LIMIT 1;
+    EXCEPTION WHEN SQLSTATE '42501' THEN v_priv3 := TRUE;
+    END;
+    RESET ROLE;
+    PERFORM pg_temp.record_test('T27', '3.2 RBAC', 'enc_salary (svc_api) & enc_iban (svc_branch) column SELECTs denied (42501)', v_priv1 AND v_priv2 AND v_priv3, format('emp_sal=%s, acct_iban=%s, ben_iban=%s', v_priv1, v_priv2, v_priv3));
+
+    -- -------------------------------------------------------------------------
+    -- T28 (3.5 Crypto Hardening): Whitespace-padded 32-char DEK fails closed (22023)
+    -- -------------------------------------------------------------------------
+    v_priv1 := FALSE;
+    BEGIN
+        PERFORM set_config('app.banking_dek', 'x' || repeat(' ', 31), true);
+        PERFORM banking.fn_encrypt_text('AB123456');
+    EXCEPTION WHEN SQLSTATE '22023' THEN v_priv1 := TRUE;
+    END;
+
+    v_priv2 := FALSE;
+    BEGIN
+        PERFORM set_config('app.iam_dek', 'x' || repeat(' ', 31), true);
+        PERFORM iam.fn_encrypt_mfa_secret('JBSWY3DPEHPK3PXP');
+    EXCEPTION WHEN SQLSTATE '22023' THEN v_priv2 := TRUE;
+    END;
+    PERFORM pg_temp.record_test('T28', '3.5 Crypto', 'Whitespace-padded 32-char DEK fails closed via btrim check (22023)', v_priv1 AND v_priv2, format('b_pad=%s, i_pad=%s', v_priv1, v_priv2));
+
+    -- -------------------------------------------------------------------------
+    -- T29 (3.4 Audit Hardening): Beneficiary & permission_role triggers + username/account_number scrubbing
+    -- -------------------------------------------------------------------------
+    DECLARE
+        v_ben_id    BIGINT;
+        v_role_id   BIGINT;
+        v_perm_id   BIGINT;
+        v_ben_log   BIGINT;
+        v_pr_log    BIGINT;
+        v_pr_tid    BIGINT;
+        v_user_log  JSONB;
+        v_acct_log  JSONB;
+    BEGIN
+        PERFORM set_config('app.audit_hmac_key', v_ctx.hmac_key_v1, true);
+        PERFORM set_config('app.banking_dek', v_ctx.banking_dek_v1, true);
+
+        INSERT INTO banking.beneficiary (client_id, enc_iban, name, bank_name)
+        VALUES (v_ctx.client1_id, banking.fn_encrypt_text('MA64011519000001205000111222'), 'Vendor T29', 'Bank T29')
+        RETURNING beneficiary_id INTO v_ben_id;
+
+        INSERT INTO iam.role (role_name, description)
+        VALUES ('t29_role', 'Regression test role')
+        RETURNING role_id INTO v_role_id;
+
+        INSERT INTO iam.permission (permission_name, resource, action, description)
+        VALUES ('t29:read', 'account', 'READ', 'Regression test permission')
+        RETURNING permission_id INTO v_perm_id;
+
+        INSERT INTO iam.permission_role (permission_id, role_id)
+        VALUES (v_perm_id, v_role_id);
+
+        SELECT log_id INTO v_ben_log
+        FROM audit.audit_log
+        WHERE target_entity = 'banking.beneficiary' AND target_id = v_ben_id
+        ORDER BY log_id DESC LIMIT 1;
+
+        SELECT log_id, target_id INTO v_pr_log, v_pr_tid
+        FROM audit.audit_log
+        WHERE target_entity = 'iam.permission_role'
+        ORDER BY log_id DESC LIMIT 1;
+
+        SELECT new_value INTO v_user_log
+        FROM audit.audit_log
+        WHERE target_entity = 'iam.app_user' AND target_id = v_ctx.user1_id AND action_type = 'INSERT'
+        ORDER BY log_id DESC LIMIT 1;
+
+        SELECT new_value INTO v_acct_log
+        FROM audit.audit_log
+        WHERE target_entity = 'banking.account' AND target_id = v_ctx.account1_id AND action_type = 'INSERT'
+        ORDER BY log_id DESC LIMIT 1;
+
+        v_ok := (
+            v_ben_log IS NOT NULL
+            AND v_pr_log IS NOT NULL
+            AND v_pr_tid IS NULL
+            AND v_user_log ->> 'username' = '[REDACTED]'
+            AND v_acct_log ->> 'account_number' = '[REDACTED]'
+        );
+        PERFORM pg_temp.record_test('T29', '3.4 WORM/Audit', 'Beneficiary & permission_role triggers fire; username & account_number REDACTED', v_ok, format('ben_log=%s, pr_log=%s, user_red=%s, acct_red=%s', v_ben_log, v_pr_log, v_user_log ->> 'username', v_acct_log ->> 'account_number'));
+    END;
+
+    -- -------------------------------------------------------------------------
+    -- T30 (3.3 RLS Hardening): app.auth_lookup='true' allows login SELECT only, blocks writes
+    -- -------------------------------------------------------------------------
+    PERFORM set_config('app.current_user_id', '', true);
+    PERFORM set_config('app.current_actor_id', '', true);
+    PERFORM set_config('app.auth_lookup', 'true', true);
+
+    SET LOCAL ROLE svc_iam;
+    SELECT count(*) INTO v_cnt FROM iam.app_user WHERE username = 'amina.elfassi';
+    v_priv1 := (v_cnt = 1);
+
+    v_priv2 := FALSE;
+    BEGIN
+        UPDATE iam.app_user SET is_locked = TRUE WHERE user_id = v_ctx.user1_id;
+        GET DIAGNOSTICS v_rc = ROW_COUNT;
+        v_priv2 := (v_rc = 0);
+    EXCEPTION WHEN SQLSTATE '42501' THEN v_priv2 := TRUE;
+    END;
+    RESET ROLE;
+
+    v_priv3 := FALSE;
+    BEGIN
+        PERFORM set_config('app.auth_lookup', 'true', true);
+        SET LOCAL ROLE svc_iam;
+        INSERT INTO iam.session (user_id, enc_token_hash, ip_address, expires_at)
+        VALUES (v_ctx.user1_id, 'tok_t30_auth_lookup_blocked', '127.0.0.1'::inet, now() + interval '1 hour');
+    EXCEPTION WHEN SQLSTATE '42501' THEN v_priv3 := TRUE;
+    END;
+    RESET ROLE;
+    PERFORM pg_temp.record_test('T30', '3.3 RLS', 'auth_lookup=true permits login SELECT only and blocks IAM writes', v_priv1 AND v_priv2 AND v_priv3, format('lookup_sel=%s, upd_blk=%s, sess_ins42501=%s', v_priv1, v_priv2, v_priv3));
 END $$;
 
 -- =============================================================================
@@ -911,9 +1103,9 @@ BEGIN
     INTO v_total, v_failed
     FROM pg_temp.security_test_results;
 
-    IF v_total <> 25 OR v_failed > 0 THEN
+    IF v_total <> 30 OR v_failed > 0 THEN
         RAISE EXCEPTION
-            'SECURITY TEST SUITE FAILED: %/% tests failed (expected 25 PASS).',
+            'SECURITY TEST SUITE FAILED: %/% tests failed (expected 30 PASS).',
             v_failed,
             v_total;
     END IF;
