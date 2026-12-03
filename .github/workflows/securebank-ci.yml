@@ -1,0 +1,69 @@
+name: SecureBank CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  static-and-dryrun-checks:
+    name: Shell, Python & Dry-Run Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run SecureBank CI static & dry-run suite
+        run: bash 05_automation/run_ci_checks.sh
+
+      - name: Lint shell scripts with shellcheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+          find 04_linux_hardening 05_automation -maxdepth 1 -name '*.sh' -size +0c -print0 | xargs -0 shellcheck
+
+  postgres-security-suite:
+    name: PostgreSQL 15 Idempotency & 30-Test Suite
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_DB: securebank
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ${{ format('ci-ephemeral-{0}', github.run_id) }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d securebank"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL 15 client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-15
+
+      - name: Deploy Phase 3 controls & run 30-test suite (Pass 1 & Pass 2)
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGDATABASE: securebank
+          PGUSER: postgres
+          PGPASSWORD: ${{ format('ci-ephemeral-{0}', github.run_id) }}
+        run: |
+          psql -v ON_ERROR_STOP=1 -f 03_secure_db/00_deploy_all.sql
+          psql -v ON_ERROR_STOP=1 -f 03_secure_db/00_deploy_all.sql
