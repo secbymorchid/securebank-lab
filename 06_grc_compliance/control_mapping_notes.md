@@ -86,4 +86,14 @@
 
 - **Proportionality & Minimization (Law 09-08 Art. 3 / GDPR Art. 5(1)(c)):** Branch workflows query `06_masked_views.sql` (`masked_email`, `masked_phone`, `masked_account_number`, `masked_pan`), while `audit.audit_log` scrubs all PII and `enc_*` attributes to `'[REDACTED]'`.
 - **Lawfulness, CNDP Governance & Erasure vs. Retention (Law 09-08 Art. 5, 10 / GDPR Art. 17, 6(1)(c), 30):** Splitting operational `banking`, `iam`, and pseudonymized `audit` schemas lets a bank satisfy a GDPR Art. 17 erasure request on client PII without breaking legal financial audit retention (GDPR Art. 6(1)(c)) or invalidating the WORM hash chain.
-- **Breach Readiness (GDPR Art. 33 / Law 09-08 Art. 23):** Tamper detection (`audit.fn_verify_audit_chain()`), `audit.incident` tracking, TLS-spooled SIEM forwarding (`05_auditd_rsyslog.sh`), and Runbook 3 (`ir_and_key_rotation_runbook.md`) support deterministic detection and 72-hour breach escalation.
+- **Breach Readiness (GDPR Art. 33 / Law 09-08 Art. 23):** Tamper detection (`audit.fn_verify_audit_chain()`), `audit.incident` tracking, TLS-spooled SIEM forwarding (`05_auditd_rsyslog.sh`), Runbook 3 (`ir_and_key_rotation_runbook.md`), and the 72-hour notification workflow ([`ropa_law0908_gdpr.md`](./ropa_law0908_gdpr.md)) support deterministic detection and escalation.
+- **PCI-DSS CDE Scope Note (Lab vs. Production):** Storing `pgcrypto`-encrypted PANs (`enc_card_number`) in `banking.card` is a lab demonstration of column encryption and masking; in production, raw PAN storage must be offloaded to a dedicated PCI Payment Vault / Tokenization Service so the core database remains out of CDE scope (see [`risk_register_iso27005.md`](./risk_register_iso27005.md#21-pci-dss-cde-scope-bankingcardenc_card_number)).
+
+---
+
+## 3. Related Governance & IT Audit Artifacts
+
+- [`iso27001_soa_and_itgc_raci.md`](./iso27001_soa_and_itgc_raci.md) — ISO/IEC 27001:2022 Statement of Applicability (SoA), ITGC / SoD control gates, and RACI matrix
+- [`risk_register_iso27005.md`](./risk_register_iso27005.md) — ISO/IEC 27005 risk register and Auditor Reality Check (CDE scope & HSM/KMS boundary)
+- [`ropa_law0908_gdpr.md`](./ropa_law0908_gdpr.md) — Record of Processing Activities (ROPA), CNDP / BAM governance, and 72h breach notification workflow
+- [`sample_audit_evidence_pack.md`](./sample_audit_evidence_pack.md) — Simulated ToE audit evidence (Quarterly UAR, Exception Tracker, BCP RTO/RPO & CI snapshot)

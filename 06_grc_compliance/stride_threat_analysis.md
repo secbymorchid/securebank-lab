@@ -54,3 +54,13 @@
 | **RR-02** | **Session-GUC `app.audit_hmac_key` Exposure on Compromised App Host:** Roles that trigger audited DML need `app.audit_hmac_key` via `SET LOCAL` inside their transaction, so an attacker with full memory access on an app server could forge valid HMACs for *new* rows written after compromise (up to the last external checkpoint). | Medium | `audit.audit_checkpoint` anchors historical tips out-of-band to Vault Transit / SIEM, preventing retroactive rewrites. Production upgrade: move HMAC signing out of DML triggers into a dedicated Vault Transit / `svc_audit` signing worker. |
 | **RR-03** | **High-Concurrency Throughput on `pg_advisory_xact_lock`:** Single-session and small-concurrency tests confirm linear `chain_seq`, but heavy multi-worker write throughput (hundreds of TPS) hasn't been load-tested yet. | Low | Advisory lock (`772819401234567890`) guarantees correctness over throughput; benchmark under `pgbench` / Locust before high-volume deployment and consider batched async ledger sealing if lock wait times spike. |
 | **RR-04** | **Idempotent `passwd -l` on Existing User Accounts:** Re-running `01_users_and_sudo.sh` only runs `passwd -l` during initial `useradd`, whereas `passwd -l root` runs on every pass; additionally, `v_soc_iam_security_posture` relies on `postgres` ownership to project across `iam.app_user` (`FORCE RLS`). | Low | Documented in [`06_masked_views.sql`](../03_database_core/06_masked_views.sql): if production transfers view ownership away from `postgres`, add an explicit owner `SELECT` RLS policy on `iam.app_user`. |
+| **RR-05** | **PCI-DSS CDE Scope & HSM/KMS Memory Boundary:** Encrypting PANs in `banking.card` pulls the core DB into PCI CDE scope in production, and `SET LOCAL` DEKs exist in backend RAM during active transactions. | Medium | Lab demo only; production offloads PANs to a dedicated PCI Tokenization Vault and wraps DEKs inside a FIPS 140-3 Level 3 HSM (see [`risk_register_iso27005.md`](./risk_register_iso27005.md#2-auditor-reality-check-lab-simulation-vs-tier-1-production)). |
+
+---
+
+## 4. Governance & Audit Companion Artifacts
+
+- [`iso27001_soa_and_itgc_raci.md`](./iso27001_soa_and_itgc_raci.md) — ISO/IEC 27001:2022 SoA, Change/Access/Key-Custody SoD gates, and RACI
+- [`risk_register_iso27005.md`](./risk_register_iso27005.md) — ISO/IEC 27005 quantitative/qualitative risk register and Auditor Reality Check
+- [`ropa_law0908_gdpr.md`](./ropa_law0908_gdpr.md) — Law 09-08 / GDPR ROPA, CNDP / BAM compliance notes, and 72h breach workflow
+- [`sample_audit_evidence_pack.md`](./sample_audit_evidence_pack.md) — ToD vs. ToE framing, Quarterly UAR, Exception Tracker, and BCP RTO/RPO snapshot

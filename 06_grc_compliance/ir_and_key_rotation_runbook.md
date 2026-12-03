@@ -124,8 +124,8 @@ sudo -u postgres psql -d securebank -c "SELECT checkpoint_id, anchor_log_id, row
 3. Inspect `/var/log/sudo.log`, `ausearch -k privilege_esc -ts recent`, `ausearch -k pg_cfg -ts recent`, and PostgreSQL logs (`journalctl -u postgresql*`).
 
 ### 3. Recovery & Escalation
-- Notify CISO / DPO within regulatory SLA (**GDPR / RGPD Art. 33**: 72-hour notification window if personal data confidentiality/integrity is impacted; **Law 09-08** CNDP obligations).
-- Restore from the latest verified pre-incident backup (`Runbook 4`) onto a clean rebuilt host (`04_host_hardening/` + `03_database_core/`), rotate all DB passwords, DEKs (`Runbook 1`), and HMAC keys (`Runbook 2`).
+- Follow the **72-hour breach notification workflow (`T+0` to `T+72h`)** documented in [`ropa_law0908_gdpr.md`](./ropa_law0908_gdpr.md#3-72-hour-breach-notification-workflow-t0-to-t72h) to notify CISO / DPO, **CNDP** (Moroccan Law 09-08), **Bank Al-Maghrib (BAM)**, and the competent **GDPR** supervisory authority (Art. 33).
+- Restore from the latest verified pre-incident backup (`Runbook 4`) onto a clean rebuilt host (`04_host_hardening/` + `03_database_core/`), targeting the BCP **RTO (<= 30 min)** and **RPO (<= 15 min / continuous WAL in prod)** benchmarks in [`sample_audit_evidence_pack.md`](./sample_audit_evidence_pack.md#41-backup--recovery-targets-rto--rpo-vs-lab-verification), and rotate all DB passwords, DEKs (`Runbook 1`), and HMAC keys (`Runbook 2`).
 
 ### 4. Post-Incident Verification
 - Confirm `audit.fn_verify_audit_chain()` returns `is_valid = true`, `07_audit_host_hardening.sh` exits `0` (`FAIL=0`), and `08_security_test_suite.sql` returns `30/30 PASS`.
@@ -134,7 +134,7 @@ sudo -u postgres psql -d securebank -c "SELECT checkpoint_id, anchor_log_id, row
 
 ## Runbook 4: PostgreSQL Backup & Restore Drill and Credential Containment
 
-**Trigger:** Scheduled backup verification drill or service-role credential compromise (`svc_api`, `svc_iam`, `svc_branch`, `svc_soc`, `svc_audit`).
+**Trigger:** Scheduled backup verification drill (targeting **RTO <= 30 min** / **RPO <= 15 min** in production; see [`sample_audit_evidence_pack.md`](./sample_audit_evidence_pack.md#41-backup--recovery-targets-rto--rpo-vs-lab-verification) & [`risk_register_iso27005.md`](./risk_register_iso27005.md)) or service-role credential compromise (`svc_api`, `svc_iam`, `svc_branch`, `svc_soc`, `svc_audit`).
 
 ### 1. Pre-Checks
 1. Verify sufficient disk space in the backup destination (`df -h 05_ops_automation/backups`).

@@ -92,3 +92,14 @@ bash 05_ops_automation/orchestrate.sh --stage all --dry-run
 - [Post-Implementation STRIDE Analysis & Risk Register](./06_grc_compliance/stride_threat_analysis.md)
 - [GRC Control Mapping Notes (ISO 27001 / PCI-DSS / GDPR / Law 09-08)](./06_grc_compliance/control_mapping_notes.md)
 - [Key Rotation & Incident Response Runbooks](./06_grc_compliance/ir_and_key_rotation_runbook.md)
+
+---
+
+## GRC, ITGC & Audit Readiness
+
+| Artifact | Audit / Governance Scope | Key Contents |
+|---|---|---|
+| [`iso27001_soa_and_itgc_raci.md`](./06_grc_compliance/iso27001_soa_and_itgc_raci.md) | **ISO/IEC 27001:2022 SoA, ITGC & RACI** | Included/Excluded Annex A controls (`A.5`–`A.8`), Change/Access/Key-Custody Segregation of Duties gates, break-glass review, and RACI matrix |
+| [`risk_register_iso27005.md`](./06_grc_compliance/risk_register_iso27005.md) | **ISO/IEC 27005 Risk Register & Reality Check** | Inherent vs. residual banking risk scoring (`RSK-01`–`RSK-09`) plus candid production gap notes (PCI-DSS CDE tokenization boundary & FIPS 140-3 HSM/KMS) |
+| [`ropa_law0908_gdpr.md`](./06_grc_compliance/ropa_law0908_gdpr.md) | **Moroccan Law 09-08 & GDPR ROPA** | Art. 30 processing register (`ROPA-01`–`ROPA-05`), CNDP *Déclaration* vs. *Autorisation Préalable*, BAM resilience alignment, and `T+0`–`T+72h` breach workflow |
+| [`sample_audit_evidence_pack.md`](./06_grc_compliance/sample_audit_evidence_pack.md) | **IT Audit Evidence Pack (ToD vs. ToE)** | Simulated Quarterly UAR (`agent_casa_01` / `advisor_rabat_02`), Exception Remediation Tracker, and BCP RTO/RPO vs. live 3-job CI evidence |
