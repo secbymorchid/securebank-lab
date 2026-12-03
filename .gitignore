@@ -1,1 +1,26 @@
+# Runtime logs & evidence bundles
+05_automation/logs/
+06_compliance_grc/evidence/
+*.log
 
+# Backup snapshots & dumps
+backups/
+05_automation/backups/
+*.dump
+*.backup
+
+# Python bytecode & test caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Environment & secret material (never commit)
+.env
+.env.*
+*.pem
+*.key
+
+# Editor / OS clutter
+.DS_Store
+Thumbs.db
