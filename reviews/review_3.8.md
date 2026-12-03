@@ -1,0 +1,4 @@
+# Review 3.8 — 03_secure_db/08_security_tests.sql
+- Verdict: PASS (Correctness 9 | Security 8 | Governance 10 | Repro 9 | Polish 9)
+- Verified: Two-pass execution on PostgreSQL 15.20 (EXIT_CODE 0/0); 25/25 PASS across Tasks 3.1–3.7 using ephemeral gen_random_bytes(32) keys, exact SQLSTATE matching (23514/42501/22023/39000), CI fail-loudly gate, and full ROLLBACK hygiene (0 leaked rows across all 5 checked tables). Closes previously untested paths: svc_api UPDATE audit scrubbing (T10), TRUNCATE audit_checkpoint (T12), ck_app_user_mfa_secret_required (T01), and iam.fn_reencrypt_mfa_secret (T16).
+- Fixes / Hardening: Switch T19 SELECT INTO to INTO STRICT / count=1 assertion; add empty-ledger precondition guard for T22/T24; add full-JSONB plaintext-absence check in T10; pair with a clean-room 00_deploy_all.sql runner and Phase 4 multi-session login/concurrency checks.
