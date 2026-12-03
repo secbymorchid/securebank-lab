@@ -2,6 +2,8 @@
 
 **Scope:** PostgreSQL 15+ data tier (`03_secure_db/`), Ubuntu 22.04/24.04 LTS host controls (`04_linux_hardening/`), and operational automation (`05_automation/`).
 
+> **Phase Cross-Reference:** This document captures the **Phase 6 post-implementation STRIDE analysis & Residual Risk Register** mapped to implemented controls. For the **Phase 2 design-stage architectural STRIDE model** (DFD & `X1`–`X19` flows), see [02_architecture/threat_model_stride.md](../02_architecture/threat_model_stride.md).
+
 ---
 
 ## 1. Architecture & Trust Boundaries

@@ -129,10 +129,9 @@ ensure_user() {
     else
         log "Creating user: ${username} (primary=${primary_grp}, supplementary=${supp_grps})"
         run_cmd useradd -m -d "${home_dir}" -s /bin/bash -g "${primary_grp}" -G "${supp_grps}" "${username}"
+        # Lock initial password for newly created accounts (credentials provisioned out-of-band)
+        run_cmd passwd -l "${username}"
     fi
-
-    # Lock initial password (SSH key / onboarding MFA provisioned out-of-band)
-    run_cmd passwd -l "${username}"
 
     # Enforce strict home directory and .ssh permissions
     run_cmd chown "${username}:${primary_grp}" "${home_dir}"
@@ -141,9 +140,9 @@ ensure_user() {
 }
 
 provision_accounts() {
-    ensure_user "sb_admin" "sb_admins" "sb_admins,sb_ssh_users"
-    ensure_user "sb_dba"   "sb_dbas"   "sb_dbas,sb_ssh_users"
-    ensure_user "sb_soc"   "sb_soc"    "sb_soc,sb_ssh_users"
+    ensure_user "sb_admin" "sb_admins" "sb_ssh_users"
+    ensure_user "sb_dba"   "sb_dbas"   "sb_ssh_users"
+    ensure_user "sb_soc"   "sb_soc"    "sb_ssh_users"
 }
 
 # -----------------------------------------------------------------------------
@@ -237,12 +236,12 @@ Defaults secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/b
 # Platform administrators (full authentication + full PTY I/O logging)
 %sb_admins ALL=(ALL:ALL) ALL
 
-# Database administrators (PostgreSQL service lifecycle & psql only)
+# Database administrators (PostgreSQL service lifecycle & psql with NOEXEC shell-escape block)
 %sb_dbas ALL=(root) /usr/bin/systemctl status postgresql, /usr/bin/systemctl reload postgresql, /usr/bin/systemctl restart postgresql
-%sb_dbas ALL=(postgres) /usr/bin/psql
+%sb_dbas ALL=(postgres) NOEXEC: /usr/bin/psql
 
-# SOC analysts (NOEXEC read-only log & auditd inspection)
-%sb_soc ALL=(root) NOEXEC: /usr/bin/journalctl -u postgresql*, /usr/bin/journalctl -u ssh*, /usr/sbin/ausearch *, /usr/sbin/aureport *
+# SOC analysts (NOEXEC read-only log & auditd inspection; explicit safe commands without wildcards)
+%sb_soc ALL=(root) NOEXEC: /usr/bin/journalctl -u postgresql, /usr/bin/journalctl -u postgresql@15-main, /usr/bin/journalctl -u ssh, /usr/bin/journalctl -u sshd, /usr/sbin/ausearch -ts recent, /usr/sbin/aureport --summary
 EOF
 
     chmod 0440 "${tmp_sudoers}"
