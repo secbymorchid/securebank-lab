@@ -1,0 +1,4 @@
+# Review 3.4 — 03_secure_db/04_triggers_audit.sql
+- Verdict: PASS (Correctness 9 | Security 8 | Governance 9 | Repro 10 | Polish 9)
+- Verified: Two-pass idempotent execution on PostgreSQL 15.20 (EXIT_CODE 0/0); WORM triggers + REVOKEs block UPDATE, DELETE, and TRUNCATE on audit.audit_log with SQLSTATE 42501; SECURITY DEFINER audit.fn_log_dml_change() with pinned search_path emits pseudonymized actor_id rows and redacts PII/enc_* keys to "[REDACTED]" across 8 critical banking/iam tables.
+- Fixes / Hardening: Extend DML triggers to banking.beneficiary and iam.role/permission/permission_role; add username/name/account_number/user_agent to fn_scrub_audit_jsonb(); replace per-row pg_index catalog lookup with TG_ARGV[0]; verify unprivileged svc_api/svc_iam UPDATE trigger firing in 08_security_tests.sql.
