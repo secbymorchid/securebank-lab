@@ -1,44 +1,7 @@
--- =============================================================================
--- SecureBank Lab — Keyed HMAC-SHA256 Audit Hash Chain
--- =============================================================================
--- Target Database : securebank (PostgreSQL 15+)
--- Prerequisites   : 03_database_core/01_core_tables.sql
---                   03_database_core/02_roles_rbac.sql
---                   03_database_core/04_worm_audit_triggers.sql
---
--- Compliance & GRC Mapping:
---   - ISO/IEC 27001:2022 : A.5.28 (Collection of evidence — cryptographic chain
---                                   & external checkpoint anchoring)
---                          A.8.15 (Logging — tamper-evident event ledger)
---   - PCI-DSS v4.0       : Req. 10.3.4 (File integrity / cryptographic tamper
---                                       detection on audit logs)
---   - RGPD (EU 2016/679) : Art. 32 (Security of processing — log integrity)
---   - Moroccan Law 09-08 : Art. 23 (Security & confidentiality of personal data)
---
--- Cryptographic & Anti-Forking Architecture:
---   - Zero Hardcoded Keys: At runtime, services inject the keyed HMAC secret
---     fetched from HashiCorp Vault (mTLS port 8200) per transaction via
---     `SET LOCAL app.audit_hmac_key = '...'`. Missing, blank, or short
---     (< 32 chars) keys fail closed with SQLSTATE `22023`.
---   - Linear Serialization: `pg_advisory_xact_lock(772819401234567890)`
---     serializes concurrent inserts into `audit.audit_log` so `previous_hash`
---     reads the true latest tip without race conditions.
---   - UTC Canonicalization: `created_at` is normalized to UTC ISO-8601
---     microsecond precision (`YYYY-MM-DD"T"HH24:MI:SS.US"Z"`) before HMAC
---     computation, ensuring deterministic verification regardless of session
---     `TimeZone`.
---   - Fork Resistance & External Anchoring: Unique constraints on
---     `previous_hash` and `enc_log_hash` block chain branching at the B-tree
---     level, while WORM-protected `audit.audit_checkpoint` stores periodic
---     out-of-band Vault Transit / SIEM anchor receipts (closing the Phase 2
---     hash-chain critique and Task 3.1 fork-resistance critique).
--- =============================================================================
+-- 07_hmac_audit_chain.sql - hmac-sha256 chaining + checkpoint anchors for audit_log
+-- requires SET LOCAL app.audit_hmac_key (>= 32 chars) on any audited write
+-- NOTE: advisory lock 772819401234567890 serializes audit inserts so chain_seq stays linear
 
--- =============================================================================
--- 1. Anti-Forking Constraints & WORM Checkpoint Table (`audit` Schema)
--- =============================================================================
-
--- 1.1 Idempotently add post-lock `chain_seq` and enforce linear uniqueness
 ALTER TABLE audit.audit_log ADD COLUMN IF NOT EXISTS chain_seq BIGINT;
 
 DO $$
@@ -74,7 +37,6 @@ BEGIN
     END IF;
 END $$;
 
--- 1.2 External checkpoint anchor table (Vault Transit / SIEM receipt store)
 CREATE TABLE IF NOT EXISTS audit.audit_checkpoint (
     checkpoint_id        BIGINT GENERATED ALWAYS AS IDENTITY,
     anchor_log_id        BIGINT NOT NULL,
@@ -85,32 +47,23 @@ CREATE TABLE IF NOT EXISTS audit.audit_checkpoint (
 
     CONSTRAINT pk_audit_checkpoint PRIMARY KEY (checkpoint_id),
     CONSTRAINT fk_audit_checkpoint_log
-        FOREIGN KEY (anchor_log_id) REFERENCES audit.audit_log (log_id)
-        ON DELETE RESTRICT,
-    CONSTRAINT ck_audit_checkpoint_hash_hex
-        CHECK (anchor_log_hash ~ '^[0-9a-f]{64}$'),
-    CONSTRAINT ck_audit_checkpoint_row_count_positive
-        CHECK (row_count > 0)
+        FOREIGN KEY (anchor_log_id) REFERENCES audit.audit_log (log_id) ON DELETE RESTRICT,
+    CONSTRAINT ck_audit_checkpoint_hash_hex CHECK (anchor_log_hash ~ '^[0-9a-f]{64}$'),
+    CONSTRAINT ck_audit_checkpoint_row_count_positive CHECK (row_count > 0)
 );
 
--- 1.3 Protect `audit.audit_checkpoint` with WORM immutability triggers
-DROP TRIGGER IF EXISTS trg_audit_checkpoint_prevent_row_mutation ON audit.audit_checkpoint;
+drop trigger if exists trg_audit_checkpoint_prevent_row_mutation on audit.audit_checkpoint;
 CREATE TRIGGER trg_audit_checkpoint_prevent_row_mutation
     BEFORE UPDATE OR DELETE ON audit.audit_checkpoint
-    FOR EACH ROW
-    EXECUTE FUNCTION audit.fn_prevent_audit_mutation();
+    FOR EACH ROW EXECUTE FUNCTION audit.fn_prevent_audit_mutation();
 
-DROP TRIGGER IF EXISTS trg_audit_checkpoint_prevent_truncate ON audit.audit_checkpoint;
+drop trigger if exists trg_audit_checkpoint_prevent_truncate on audit.audit_checkpoint;
 CREATE TRIGGER trg_audit_checkpoint_prevent_truncate
     BEFORE TRUNCATE ON audit.audit_checkpoint
-    FOR EACH STATEMENT
-    EXECUTE FUNCTION audit.fn_prevent_audit_mutation();
+    FOR EACH STATEMENT EXECUTE FUNCTION audit.fn_prevent_audit_mutation();
 
--- =============================================================================
--- 2. Canonical HMAC-SHA256 Helper & Serialized BEFORE INSERT Chain Trigger
--- =============================================================================
 
--- 2.1 Deterministic canonical HMAC-SHA256 calculation over immutable log fields
+-- clean up old 11-arg signature from v1.0 [TICKET-155]
 DROP FUNCTION IF EXISTS audit.fn_compute_row_hmac(
     BIGINT, UUID, TEXT, TEXT, BIGINT, JSONB, JSONB, INET, TIMESTAMPTZ, TEXT, TEXT
 );
@@ -141,6 +94,7 @@ DECLARE
     v_utc_ts   TEXT;
     v_payload  TEXT;
 BEGIN
+    -- normalize to UTC so session TimeZone differences don't break verify
     v_utc_ts := to_char(p_created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"');
 
     v_payload := jsonb_build_array(
@@ -168,7 +122,6 @@ BEGIN
 END;
 $$;
 
--- 2.2 Serialized BEFORE INSERT trigger chaining each row to the previous tip
 CREATE OR REPLACE FUNCTION audit.fn_chain_audit_log()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -225,11 +178,7 @@ CREATE TRIGGER trg_audit_log_hash_chain
     FOR EACH ROW
     EXECUTE FUNCTION audit.fn_chain_audit_log();
 
--- =============================================================================
--- 3. Tamper-Detection Verifier & Out-of-Band Checkpoint Anchor Functions
--- =============================================================================
 
--- 3.1 Full-ledger + checkpoint integrity verifier
 CREATE OR REPLACE FUNCTION audit.fn_verify_audit_chain()
 RETURNS TABLE (
     is_valid             BOOLEAN,
@@ -325,7 +274,6 @@ BEGIN
         v_expected_prev := v_row.enc_log_hash;
     END LOOP;
 
-    -- Cross-check all external checkpoint anchors against live ledger rows & counts
     FOR v_cp IN
         SELECT
             cp.checkpoint_id,
@@ -378,7 +326,6 @@ BEGIN
 END;
 $$;
 
--- 3.2 Anchor current ledger tip to `audit.audit_checkpoint` with external receipt
 CREATE OR REPLACE FUNCTION audit.fn_create_audit_checkpoint(p_external_anchor_ref TEXT)
 RETURNS BIGINT
 LANGUAGE plpgsql
@@ -432,9 +379,6 @@ BEGIN
 END;
 $$;
 
--- =============================================================================
--- 4. Strict Least-Privilege Grants (Idempotent)
--- =============================================================================
 
 REVOKE ALL ON TABLE audit.audit_checkpoint FROM
     PUBLIC,
@@ -463,8 +407,6 @@ REVOKE ALL ON FUNCTION audit.fn_create_audit_checkpoint(TEXT) FROM
     role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer,
     svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
 
--- `role_soc_readonly` may inspect checkpoints and execute chain verification only;
--- `fn_compute_row_hmac`, `fn_chain_audit_log`, and `fn_create_audit_checkpoint`
--- remain restricted to schema owner (`postgres` / dedicated anchoring job)
-GRANT SELECT ON TABLE audit.audit_checkpoint TO role_soc_readonly;
-GRANT EXECUTE ON FUNCTION audit.fn_verify_audit_chain() TO role_soc_readonly;
+-- only soc_readonly reads checkpoints and runs verify; creating checkpoints stays dba/cron-only
+grant select on table audit.audit_checkpoint to role_soc_readonly;
+grant execute on function audit.fn_verify_audit_chain() to role_soc_readonly;

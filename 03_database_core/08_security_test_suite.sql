@@ -1,37 +1,12 @@
--- =============================================================================
--- SecureBank Lab — Automated Security Verification Suite (30 Assertions)
--- =============================================================================
--- Target Database : securebank (PostgreSQL 15+)
--- Prerequisites   : 03_database_core/01_core_tables.sql through 03_database_core/07_hmac_audit_chain.sql
---
--- Compliance & GRC Mapping:
---   - ISO/IEC 27001:2022 : A.8.29 (Security testing in development & acceptance)
---                          Clause 9.1 (Monitoring, measurement, analysis & eval)
---   - PCI-DSS v4.0       : Req. 6.3 / Req. 11 (Security testing & control checks)
---   - RGPD (EU 2016/679) : Art. 32(1)(d) (Regular testing, assessing & evaluating
---                                        effectiveness of technical measures)
---   - Moroccan Law 09-08 : Art. 23 (Verification of security & confidentiality)
---
--- Execution Command:
---   psql -h localhost -U postgres -d securebank -v ON_ERROR_STOP=1 -f 03_database_core/08_security_test_suite.sql
---
--- Zero-Hardcoded-Secrets & Transaction Hygiene:
---   - All DEKs and HMAC keys (`banking_dek_v1/v2`, `iam_dek_v1/v2`,
---     `hmac_key_v1/v2`) are generated ephemerally at runtime via
---     `encode(public.gen_random_bytes(32), 'hex')` inside `pg_temp`.
---   - Entire suite executes inside a single `BEGIN; ... ROLLBACK;` block with
---     `ON COMMIT DROP` temporary tables, leaving zero persistent test rows.
---   - Negative assertions match exact PostgreSQL SQLSTATE codes (`23514`,
---     `42501`, `22023`, `39000`) — never blind `WHEN OTHERS`.
--- =============================================================================
+-- 08_security_test_suite.sql - 30 rollback-safe checks (runs inside BEGIN ... ROLLBACK)
+-- expects audit.audit_log to be empty; keys are throwaway gen_random_bytes(32) values
+-- run: psql -h localhost -U postgres -d securebank -v ON_ERROR_STOP=1 -f 03_database_core/08_security_test_suite.sql
 
 \pset pager off
 
 BEGIN;
 
--- =============================================================================
--- 0. Empty-Ledger Precondition Guard
--- =============================================================================
+-- bail early if someone tries to run this on a db that already has audit rows
 DO $$
 DECLARE
     v_existing BIGINT;
@@ -44,9 +19,6 @@ BEGIN
     END IF;
 END $$;
 
--- =============================================================================
--- 1. Ephemeral Test Result & Context Tables (`pg_temp`, Zero Persistent Data)
--- =============================================================================
 CREATE TEMP TABLE pg_temp.security_test_results (
     test_id    TEXT PRIMARY KEY,
     domain     TEXT NOT NULL,
@@ -100,9 +72,7 @@ BEGIN
 END;
 $$;
 
--- =============================================================================
--- 2. Generate Ephemeral Cryptographic Keys & Seed Isolated Fixtures
--- =============================================================================
+-- seed throwaway keys and fixtures
 DO $$
 DECLARE
     v_b_dek1    TEXT := encode(public.gen_random_bytes(32), 'hex');
@@ -223,9 +193,6 @@ BEGIN
     );
 END $$;
 
--- =============================================================================
--- 3. Execute T01–T25 Security Assertions
--- =============================================================================
 DO $$
 DECLARE
     v_ctx            pg_temp.test_ctx%ROWTYPE;
@@ -260,12 +227,9 @@ DECLARE
 BEGIN
     SELECT * INTO v_ctx FROM pg_temp.test_ctx;
 
-    -- Keep valid HMAC key set as baseline for audited DML tests
     PERFORM set_config('app.audit_hmac_key', v_ctx.hmac_key_v1, true);
 
-    -- -------------------------------------------------------------------------
-    -- T01 (3.1 Schema/Integrity): MFA enabled requires non-NULL enc_mfa_secret
-    -- -------------------------------------------------------------------------
+    -- T01: mfa_enabled requires enc_mfa_secret
     v_ok := FALSE;
     v_sqlstate := 'NONE';
     BEGIN
@@ -278,9 +242,7 @@ BEGIN
     END;
     PERFORM pg_temp.record_test('T01', '3.1 Schema', 'ck_app_user_mfa_secret_required rejects NULL enc_mfa_secret', v_ok, 'SQLSTATE=' || v_sqlstate);
 
-    -- -------------------------------------------------------------------------
-    -- T02 (3.1 Schema/Integrity): Negative balance and invalid ISO-4217 currency
-    -- -------------------------------------------------------------------------
+    -- T02
     v_priv1 := FALSE;
     BEGIN
         INSERT INTO banking.account (client_id, agency_id, product_id, account_number, enc_iban, balance, currency, account_type)
@@ -300,35 +262,31 @@ BEGIN
     END;
     PERFORM pg_temp.record_test('T02', '3.1 Schema', 'Negative balance & invalid currency blocked (23514)', v_priv1 AND v_priv2, format('neg_bal=%s, bad_cur=%s', v_priv1, v_priv2));
 
-    -- -------------------------------------------------------------------------
-    -- T03 (3.2 RBAC): PUBLIC lockdown on database & all 3 domain schemas
-    -- -------------------------------------------------------------------------
+    -- T03: PUBLIC has no connect or schema usage
     v_priv1 := NOT has_database_privilege('public', 'securebank', 'CONNECT');
     v_priv2 := NOT has_schema_privilege('public', 'banking', 'USAGE');
     v_priv3 := NOT has_schema_privilege('public', 'iam', 'USAGE');
     v_priv4 := NOT has_schema_privilege('public', 'audit', 'USAGE');
     PERFORM pg_temp.record_test('T03', '3.2 RBAC', 'PUBLIC has zero CONNECT and zero schema USAGE', v_priv1 AND v_priv2 AND v_priv3 AND v_priv4, format('db=%s, banking=%s, iam=%s, audit=%s', v_priv1, v_priv2, v_priv3, v_priv4));
 
-    -- -------------------------------------------------------------------------
-    -- T04 (3.2 RBAC): svc_api denied iam.*, audit.*, and DELETE on banking.account
-    -- -------------------------------------------------------------------------
+    -- T04: svc_api cross-schema & delete checks
     v_priv1 := FALSE;
     BEGIN
         SET LOCAL ROLE svc_api;
-        SELECT count(*) INTO v_cnt FROM iam.app_user;
+        select count(*) into v_cnt from iam.app_user;
     EXCEPTION
         WHEN SQLSTATE '42501' THEN v_priv1 := TRUE;
     END;
-    RESET ROLE;
+    reset role;
 
     v_priv2 := FALSE;
     BEGIN
         SET LOCAL ROLE svc_api;
-        SELECT count(*) INTO v_cnt FROM audit.audit_log;
+        select count(*) into v_cnt from audit.audit_log;
     EXCEPTION
         WHEN SQLSTATE '42501' THEN v_priv2 := TRUE;
     END;
-    RESET ROLE;
+    reset role;
 
     v_priv3 := FALSE;
     BEGIN
@@ -340,9 +298,7 @@ BEGIN
     RESET ROLE;
     PERFORM pg_temp.record_test('T04', '3.2 RBAC', 'svc_api denied iam/audit SELECT and banking DELETE (42501)', v_priv1 AND v_priv2 AND v_priv3, format('iam=%s, audit=%s, del_acct=%s', v_priv1, v_priv2, v_priv3));
 
-    -- -------------------------------------------------------------------------
-    -- T05 (3.2 RBAC): svc_iam denied banking.client & audit.audit_log
-    -- -------------------------------------------------------------------------
+    -- T05
     v_priv1 := FALSE;
     BEGIN
         SET LOCAL ROLE svc_iam;
@@ -362,9 +318,7 @@ BEGIN
     RESET ROLE;
     PERFORM pg_temp.record_test('T05', '3.2 RBAC', 'svc_iam denied banking.client & audit.audit_log (42501)', v_priv1 AND v_priv2, format('banking=%s, audit=%s', v_priv1, v_priv2));
 
-    -- -------------------------------------------------------------------------
-    -- T06 (3.2 RBAC): svc_soc & svc_audit separation of duties
-    -- -------------------------------------------------------------------------
+    -- T06: svc_soc vs svc_audit split
     v_priv1 := FALSE;
     BEGIN
         SET LOCAL ROLE svc_soc;
@@ -394,9 +348,7 @@ BEGIN
     RESET ROLE;
     PERFORM pg_temp.record_test('T06', '3.2 RBAC', 'svc_soc read-only & svc_audit write-only enforced (42501)', v_priv1 AND v_priv2 AND v_priv3, format('soc_ins=%s, soc_bank=%s, audit_sel=%s', v_priv1, v_priv2, v_priv3));
 
-    -- -------------------------------------------------------------------------
-    -- T07 (3.3 RLS): svc_api fail-closed with unset app.current_client_id
-    -- -------------------------------------------------------------------------
+    -- T07: unset client_id GUC -> 0 rows / 42501 on insert
     PERFORM set_config('app.current_client_id', '', true);
     SET LOCAL ROLE svc_api;
     SELECT count(*) INTO v_cnt FROM banking.client;
@@ -418,9 +370,7 @@ BEGIN
     RESET ROLE;
     PERFORM pg_temp.record_test('T07', '3.3 RLS', 'svc_api unset GUC yields 0 rows & 42501 on INSERT', v_priv1 AND v_priv2 AND v_priv3 AND v_priv4, format('cl0=%s, ac0=%s, cd0=%s, ins42501=%s', v_priv1, v_priv2, v_priv3, v_priv4));
 
-    -- -------------------------------------------------------------------------
-    -- T08 (3.3 RLS): svc_api cross-tenant isolation when scoped to client1
-    -- -------------------------------------------------------------------------
+    -- T08: cross-tenant check
     PERFORM set_config('app.current_client_id', v_ctx.client1_id::TEXT, true);
     SET LOCAL ROLE svc_api;
     SELECT count(*) INTO v_cnt FROM banking.client;
@@ -441,9 +391,7 @@ BEGIN
     RESET ROLE;
     PERFORM pg_temp.record_test('T08', '3.3 RLS', 'svc_api scoped to client1 blocks cross-tenant R/W', v_priv1 AND v_priv2 AND v_priv3, format('own_cnt1=%s, upd_other0=%s, cross_ins42501=%s', v_priv1, v_priv2, v_priv3));
 
-    -- -------------------------------------------------------------------------
-    -- T09 (3.3 RLS): svc_branch agency scoping & svc_iam fail-closed unset GUCs
-    -- -------------------------------------------------------------------------
+    -- T09
     PERFORM set_config('app.current_agency_id', '', true);
     PERFORM set_config('app.current_client_id', '', true);
     PERFORM set_config('app.access_scope', '', true);
@@ -466,9 +414,7 @@ BEGIN
     RESET ROLE;
     PERFORM pg_temp.record_test('T09', '3.3 RLS', 'svc_branch agency isolation & svc_iam unset-GUC fail-closed', v_priv1 AND v_priv2 AND v_priv3 AND v_priv4, format('br_unset0=%s, br_ag1_ac=%s, br_ag1_cl=%s, iam_unset0=%s', v_priv1, v_priv2, v_priv3, v_priv4));
 
-    -- -------------------------------------------------------------------------
-    -- T10 (3.4 Audit): Unprivileged svc_api UPDATE emits scrubbed audit row
-    -- -------------------------------------------------------------------------
+    -- T10: PII scrubbing on audited update
     PERFORM set_config('app.current_client_id', v_ctx.client1_id::TEXT, true);
     PERFORM set_config('app.current_actor_id', v_ctx.actor1_id::TEXT, true);
     PERFORM set_config('app.audit_hmac_key', v_ctx.hmac_key_v1, true);
@@ -503,9 +449,7 @@ BEGIN
     );
     PERFORM pg_temp.record_test('T10', '3.4 WORM/Audit', 'svc_api UPDATE emits audit row with all PII/enc_* REDACTED', v_ok, format('log_id=%s, actor=%s', v_log_row.log_id, v_log_row.actor_id));
 
-    -- -------------------------------------------------------------------------
-    -- T11 (3.4 WORM): UPDATE, DELETE, TRUNCATE on audit.audit_log raise 42501
-    -- -------------------------------------------------------------------------
+    -- T11
     v_priv1 := FALSE;
     BEGIN
         UPDATE audit.audit_log SET action_type = 'TAMPERED' WHERE log_id = v_log_row.log_id;
@@ -525,9 +469,7 @@ BEGIN
     END;
     PERFORM pg_temp.record_test('T11', '3.4 WORM/Audit', 'audit.audit_log blocks UPDATE, DELETE, TRUNCATE (42501)', v_priv1 AND v_priv2 AND v_priv3, format('upd=%s, del=%s, trunc=%s', v_priv1, v_priv2, v_priv3));
 
-    -- -------------------------------------------------------------------------
-    -- T12 (3.4/3.7 WORM): UPDATE, DELETE, TRUNCATE on audit.audit_checkpoint -> 42501
-    -- -------------------------------------------------------------------------
+    -- T12
     v_cp_id := audit.fn_create_audit_checkpoint('vault:transit/audit-anchor:v1:t12-worm');
     v_priv1 := FALSE;
     BEGIN
@@ -548,9 +490,7 @@ BEGIN
     END;
     PERFORM pg_temp.record_test('T12', '3.4/3.7 WORM', 'audit.audit_checkpoint blocks UPDATE, DELETE, TRUNCATE (42501)', v_priv1 AND v_priv2 AND v_priv3, format('upd=%s, del=%s, trunc=%s', v_priv1, v_priv2, v_priv3));
 
-    -- -------------------------------------------------------------------------
-    -- T13 (3.5 Crypto): Fail-closed DEK check on unset & < 32 char GUCs (22023)
-    -- -------------------------------------------------------------------------
+    -- T13: DEK length/missing checks
     v_priv1 := FALSE;
     BEGIN
         PERFORM set_config('app.banking_dek', '', true);
@@ -580,9 +520,7 @@ BEGIN
     END;
     PERFORM pg_temp.record_test('T13', '3.5 Crypto', 'Unset & <32-char banking/iam DEKs fail closed (22023)', v_priv1 AND v_priv2 AND v_priv3 AND v_priv4, format('b_unset=%s, b_short=%s, i_unset=%s, i_short=%s', v_priv1, v_priv2, v_priv3, v_priv4));
 
-    -- -------------------------------------------------------------------------
-    -- T14 (3.5 Crypto): Banking CIN/PAN ciphertext-at-rest, decrypt & wrong DEK
-    -- -------------------------------------------------------------------------
+    -- T14
     PERFORM set_config('app.current_client_id', v_ctx.client1_id::TEXT, true);
     PERFORM set_config('app.banking_dek', v_ctx.banking_dek_v1, true);
     SET LOCAL ROLE svc_api;
@@ -608,9 +546,7 @@ BEGIN
     RESET ROLE;
     PERFORM pg_temp.record_test('T14', '3.5 Crypto', 'svc_api CIN/PAN ciphertext-at-rest, round-trip & wrong-DEK 39000', v_priv1 AND v_priv2 AND v_priv3, format('cin_ok=%s, pan_ok=%s, wrong_dek_39000=%s', v_priv1, v_priv2, v_priv3));
 
-    -- -------------------------------------------------------------------------
-    -- T15 (3.5 Crypto): IAM MFA secret round-trip & wrong DEK under svc_iam
-    -- -------------------------------------------------------------------------
+    -- T15
     PERFORM set_config('app.current_user_id', v_ctx.user1_id::TEXT, true);
     PERFORM set_config('app.iam_dek', v_ctx.iam_dek_v1, true);
     SET LOCAL ROLE svc_iam;
@@ -630,9 +566,7 @@ BEGIN
     RESET ROLE;
     PERFORM pg_temp.record_test('T15', '3.5 Crypto', 'svc_iam MFA round-trip & wrong-DEK 39000', v_priv1 AND v_priv2, format('mfa_ok=%s, wrong_dek_39000=%s', v_priv1, v_priv2));
 
-    -- -------------------------------------------------------------------------
-    -- T16 (3.5 Crypto): Key rotation (v1 -> v2) for banking & IAM as postgres
-    -- -------------------------------------------------------------------------
+    -- T16: key rotation v1 -> v2
     PERFORM set_config('app.audit_hmac_key', v_ctx.hmac_key_v1, true);
     PERFORM set_config('app.banking_dek_old', v_ctx.banking_dek_v1, true);
     PERFORM set_config('app.banking_dek', v_ctx.banking_dek_v2, true);
@@ -670,9 +604,7 @@ BEGIN
     END;
     PERFORM pg_temp.record_test('T16', '3.5 Crypto', 'Banking & IAM DEK rotation v1->v2 succeeds & rejects v1 (39000)', v_priv1 AND v_priv2 AND v_priv3 AND v_priv4, format('b_v2=%s, i_v2=%s, b_v1_39000=%s, i_v1_39000=%s', v_priv1, v_priv2, v_priv3, v_priv4));
 
-    -- -------------------------------------------------------------------------
-    -- T17 (3.5 Crypto): Cross-domain & unprivileged crypto denials (42501)
-    -- -------------------------------------------------------------------------
+    -- T17
     v_priv1 := FALSE;
     BEGIN
         SET LOCAL ROLE svc_api;
@@ -716,9 +648,7 @@ BEGIN
     RESET ROLE;
     PERFORM pg_temp.record_test('T17', '3.5 Crypto', 'Cross-domain & branch/SOC crypto calls denied (42501)', v_priv1 AND v_priv2 AND v_priv3 AND v_priv4, format('api_iam=%s, iam_bank=%s, branch=%s, soc=%s', v_priv1, v_priv2, v_priv3, v_priv4));
 
-    -- -------------------------------------------------------------------------
-    -- T18 (3.6 Views): pg_class.reloptions security_invoker & security_barrier
-    -- -------------------------------------------------------------------------
+    -- T18: verify reloptions on all 6 views
     SELECT count(*) INTO v_cnt
     FROM pg_catalog.pg_class c
     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -735,9 +665,7 @@ BEGIN
       );
     PERFORM pg_temp.record_test('T18', '3.6 Views', 'All 6 views carry expected security_invoker/security_barrier options', v_cnt = 6, format('matched_views=%s/6', v_cnt));
 
-    -- -------------------------------------------------------------------------
-    -- T19 (3.6 Views): svc_branch masked views preserve RLS & mask PII/PAN
-    -- -------------------------------------------------------------------------
+    -- T19
     PERFORM set_config('app.current_agency_id', '', true);
     PERFORM set_config('app.current_client_id', '', true);
     PERFORM set_config('app.access_scope', '', true);
@@ -778,9 +706,7 @@ BEGIN
     RESET ROLE;
     PERFORM pg_temp.record_test('T19', '3.6 Views', 'svc_branch masked views honor RLS, mask PII/PAN, block enc_card_number', v_priv1 AND v_priv2 AND v_priv3, format('unset0=%s, masked_ok=%s, card_col42501=%s', v_priv1, v_priv2, v_priv3));
 
-    -- -------------------------------------------------------------------------
-    -- T20 (3.6 Views): svc_soc views pseudonymized telemetry & cross-schema denials
-    -- -------------------------------------------------------------------------
+    -- T20
     SET LOCAL ROLE svc_soc;
     SELECT count(*) INTO v_cnt FROM audit.v_soc_audit_feed;
     v_priv1 := (v_cnt >= 1);
@@ -790,7 +716,6 @@ BEGIN
     v_priv3 := (v_cnt >= 2);
     RESET ROLE;
 
-    -- Confirm v_soc_iam_security_posture projects zero PII/credential columns
     SELECT count(*) INTO v_cnt
     FROM pg_catalog.pg_attribute a
     JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
@@ -814,9 +739,7 @@ BEGIN
     RESET ROLE;
     PERFORM pg_temp.record_test('T20', '3.6 Views', 'svc_soc reads masked/posture views & gets 42501 on iam/banking', v_priv1 AND v_priv2 AND v_priv3 AND (v_cnt = 0) AND v_priv4, format('feed=%s, inc=%s, posture=%s, forbidden_cols=%s, denials=%s', v_priv1, v_priv2, v_priv3, v_cnt, v_priv4));
 
-    -- -------------------------------------------------------------------------
-    -- T21 (3.7 HMAC Chain): Audited DML with unset/short app.audit_hmac_key -> 22023
-    -- -------------------------------------------------------------------------
+    -- T21
     v_priv1 := FALSE;
     BEGIN
         PERFORM set_config('app.audit_hmac_key', '', true);
@@ -834,9 +757,7 @@ BEGIN
     END;
     PERFORM pg_temp.record_test('T21', '3.7 HMAC Chain', 'Unset & short app.audit_hmac_key fail closed on audited DML (22023)', v_priv1 AND v_priv2, format('unset=%s, short=%s', v_priv1, v_priv2));
 
-    -- -------------------------------------------------------------------------
-    -- T22 (3.7 HMAC Chain): svc_soc verifies intact chain with hmac_key_v1
-    -- -------------------------------------------------------------------------
+    -- T22
     PERFORM set_config('app.audit_hmac_key', v_ctx.hmac_key_v1, true);
     SET LOCAL ROLE svc_soc;
     SELECT is_valid, checked_rows, first_broken_log_id, failure_reason
@@ -845,18 +766,14 @@ BEGIN
     RESET ROLE;
     PERFORM pg_temp.record_test('T22', '3.7 HMAC Chain', 'svc_soc verifies intact HMAC chain (is_valid=TRUE, OK)', v_chain_valid IS TRUE AND v_chain_reason = 'OK' AND v_broken_id IS NULL, format('valid=%s, rows=%s, reason=%s', v_chain_valid, v_chain_rows, v_chain_reason));
 
-    -- -------------------------------------------------------------------------
-    -- T23 (3.7 HMAC Chain): Checkpoint anchor creation & post-anchor verification
-    -- -------------------------------------------------------------------------
+    -- T23
     v_cp_id := audit.fn_create_audit_checkpoint('vault:transit/audit-anchor:v1:ci-test');
     SELECT is_valid, checked_rows, first_broken_log_id, failure_reason
     INTO v_chain_valid, v_chain_rows, v_broken_id, v_chain_reason
     FROM audit.fn_verify_audit_chain();
     PERFORM pg_temp.record_test('T23', '3.7 HMAC Chain', 'Checkpoint anchor created & chain remains valid', (v_cp_id > 0) AND (v_chain_valid IS TRUE) AND v_chain_reason = 'OK', format('cp_id=%s, valid=%s, rows=%s', v_cp_id, v_chain_valid, v_chain_rows));
 
-    -- -------------------------------------------------------------------------
-    -- T24 (3.7 HMAC Chain): Rogue-DBA tamper detection & wrong-key rejection
-    -- -------------------------------------------------------------------------
+    -- T24: temporarily disable trigger to simulate rogue DBA edit, then roll back via P0099
     SELECT log_id INTO v_mid_log_id
     FROM audit.audit_log
     WHERE target_entity = 'banking.account'
@@ -873,7 +790,6 @@ BEGIN
         INTO v_tamper_valid, v_tamper_id, v_tamper_reason
         FROM audit.fn_verify_audit_chain();
 
-        -- Roll back simulated rogue-DBA mutation & trigger disable
         RAISE EXCEPTION USING ERRCODE = 'P0099';
     EXCEPTION
         WHEN SQLSTATE 'P0099' THEN NULL;
@@ -893,9 +809,7 @@ BEGIN
     );
     PERFORM pg_temp.record_test('T24', '3.7 HMAC Chain', 'Rogue-DBA tamper & wrong HMAC key both detected', v_ok, format('tamper_valid=%s, broken_id=%s, expected_id=%s, wrong_valid=%s', v_tamper_valid, v_tamper_id, v_mid_log_id, v_wrong_valid));
 
-    -- -------------------------------------------------------------------------
-    -- T25 (3.7 HMAC Chain): Unauthorized verification / checkpoint calls -> 42501
-    -- -------------------------------------------------------------------------
+    -- T25
     v_priv1 := FALSE;
     BEGIN
         SET LOCAL ROLE svc_api;
@@ -921,9 +835,7 @@ BEGIN
     RESET ROLE;
     PERFORM pg_temp.record_test('T25', '3.7 HMAC Chain', 'Unauthorized verify/checkpoint calls denied (42501)', v_priv1 AND v_priv2 AND v_priv3, format('api_verify=%s, audit_verify=%s, soc_cp=%s', v_priv1, v_priv2, v_priv3));
 
-    -- -------------------------------------------------------------------------
-    -- T26 (3.3 RLS Hardening): Malformed non-numeric/non-UUID GUCs -> 0 rows, no 22P02
-    -- -------------------------------------------------------------------------
+    -- T26: malformed GUCs should return 0 rows, not 22P02
     PERFORM set_config('app.current_client_id', 'not-a-num', true);
     SET LOCAL ROLE svc_api;
     SELECT count(*) INTO v_cnt FROM banking.client;
@@ -945,9 +857,7 @@ BEGIN
     RESET ROLE;
     PERFORM pg_temp.record_test('T26', '3.3 RLS', 'Malformed non-numeric/non-UUID GUCs fail closed with 0 rows (no 22P02)', v_priv1 AND v_priv2 AND v_priv3, format('api_bad=%s, branch_bad=%s, iam_bad=%s', v_priv1, v_priv2, v_priv3));
 
-    -- -------------------------------------------------------------------------
-    -- T27 (3.2 RBAC Hardening): Sensitive enc_* columns denied to svc_api & svc_branch
-    -- -------------------------------------------------------------------------
+    -- T27: column-level denials on enc_salary and enc_iban
     v_priv1 := FALSE;
     BEGIN
         PERFORM set_config('app.current_agency_id', v_ctx.agency1_id::TEXT, true);
@@ -976,9 +886,7 @@ BEGIN
     RESET ROLE;
     PERFORM pg_temp.record_test('T27', '3.2 RBAC', 'enc_salary (svc_api) & enc_iban (svc_branch) column SELECTs denied (42501)', v_priv1 AND v_priv2 AND v_priv3, format('emp_sal=%s, acct_iban=%s, ben_iban=%s', v_priv1, v_priv2, v_priv3));
 
-    -- -------------------------------------------------------------------------
-    -- T28 (3.5 Crypto Hardening): Whitespace-padded 32-char DEK fails closed (22023)
-    -- -------------------------------------------------------------------------
+    -- T28
     v_priv1 := FALSE;
     BEGIN
         PERFORM set_config('app.banking_dek', 'x' || repeat(' ', 31), true);
@@ -994,9 +902,7 @@ BEGIN
     END;
     PERFORM pg_temp.record_test('T28', '3.5 Crypto', 'Whitespace-padded 32-char DEK fails closed via btrim check (22023)', v_priv1 AND v_priv2, format('b_pad=%s, i_pad=%s', v_priv1, v_priv2));
 
-    -- -------------------------------------------------------------------------
-    -- T29 (3.4 Audit Hardening): Beneficiary & permission_role triggers + username/account_number scrubbing
-    -- -------------------------------------------------------------------------
+    -- T29
     DECLARE
         v_ben_id    BIGINT;
         v_role_id   BIGINT;
@@ -1055,9 +961,7 @@ BEGIN
         PERFORM pg_temp.record_test('T29', '3.4 WORM/Audit', 'Beneficiary & permission_role triggers fire; username & account_number REDACTED', v_ok, format('ben_log=%s, pr_log=%s, user_red=%s, acct_red=%s', v_ben_log, v_pr_log, v_user_log ->> 'username', v_acct_log ->> 'account_number'));
     END;
 
-    -- -------------------------------------------------------------------------
-    -- T30 (3.3 RLS Hardening): app.auth_lookup='true' allows login SELECT only, blocks writes
-    -- -------------------------------------------------------------------------
+    -- T30: pre-session auth_lookup allows select only
     PERFORM set_config('app.current_user_id', '', true);
     PERFORM set_config('app.current_actor_id', '', true);
     PERFORM set_config('app.auth_lookup', 'true', true);
@@ -1087,12 +991,9 @@ BEGIN
     PERFORM pg_temp.record_test('T30', '3.3 RLS', 'auth_lookup=true permits login SELECT only and blocks IAM writes', v_priv1 AND v_priv2 AND v_priv3, format('lookup_sel=%s, upd_blk=%s, sess_ins42501=%s', v_priv1, v_priv2, v_priv3));
 END $$;
 
--- =============================================================================
--- 4. Output Results & Fail-Loudly CI Gate
--- =============================================================================
-SELECT test_id, domain, test_name, status, detail
-FROM pg_temp.security_test_results
-ORDER BY test_id;
+select test_id, domain, test_name, status, detail
+from pg_temp.security_test_results
+order by test_id;
 
 DO $$
 DECLARE
