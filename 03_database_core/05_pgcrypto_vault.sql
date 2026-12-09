@@ -15,7 +15,7 @@ AS $$
 DECLARE
     v_dek TEXT;
 BEGIN
-    -- Hack: using SET LOCAL here so the DEK is scoped to this transaction and never leaks into PostgreSQL query logs
+    -- Note: using SET LOCAL here so the DEK is scoped to this transaction and never leaks into PostgreSQL query logs
     v_dek := current_setting('app.banking_dek', true);
     IF v_dek IS NULL OR btrim(v_dek) = '' OR char_length(btrim(v_dek)) < 32 THEN
         RAISE EXCEPTION

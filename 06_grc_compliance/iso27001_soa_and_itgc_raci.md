@@ -69,6 +69,6 @@
 | Break-glass access approval & 24h post-session audit review | **A** | **I** | **I** | **R** (Review) | — |
 | DEK & HMAC key rotation (`ir_and_key_rotation_runbook.md`) | **A** | **R** (Vault/Env) | **R** (DB Re-encrypt) | **C** (Chain Verify) | — |
 | Backup & scratch-restore drills (`backup_restore_drill.sh`) | **I** | **R** (CI/Infra) | **A / R** | **C** (Audit Evidence) | — |
-| Personal data breach assessment & 72h CNDP/BAM/GDPR notice | **A / R** | **C** | **C** | **R** (Forensics) | **R** (Regulatory Filing) |
+| Personal data breach assessment & notice (GDPR Art. 33: 72h; CNDP/BAM: notify as good practice — no mandatory deadline under Law 09-08) | **A / R** | **C** | **C** | **R** (Forensics) | **R** (Regulatory Filing) |
 
 *(**R** = Responsible, **A** = Accountable, **C** = Consulted, **I** = Informed)*

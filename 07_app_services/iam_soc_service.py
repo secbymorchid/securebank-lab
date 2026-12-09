@@ -106,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
             sslmode=sslmode,
         ) as conn:
             with conn.cursor() as cur:
-                # Hack: using SET LOCAL here so context GUCs are scoped to this transaction and never leak across pooled sessions
+                # Note: using SET LOCAL here so context GUCs are scoped to this transaction and never leak across pooled sessions
                 for guc_name, guc_val in gucs.items():
                     cur.execute("SELECT set_config(%s, %s, true);", (guc_name, guc_val))
 

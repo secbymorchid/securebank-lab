@@ -73,7 +73,7 @@ def get_validated_secret(purpose: str, min_len: int = 32) -> tuple[SecretPurpose
 
 
 def build_sql_preview(guc_name: str) -> str:
-    # Hack: using SET LOCAL here so the DEK is scoped to this transaction and never leaks into PostgreSQL query logs
+    # Note: using SET LOCAL here so the DEK is scoped to this transaction and never leaks into PostgreSQL query logs
     return f"SELECT set_config('{guc_name}', %s, true);"
 
 

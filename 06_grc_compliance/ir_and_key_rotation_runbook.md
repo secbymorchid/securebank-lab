@@ -124,7 +124,7 @@ sudo -u postgres psql -d securebank -c "SELECT checkpoint_id, anchor_log_id, row
 3. Inspect `/var/log/sudo.log`, `ausearch -k privilege_esc -ts recent`, `ausearch -k pg_cfg -ts recent`, and PostgreSQL logs (`journalctl -u postgresql*`).
 
 ### 3. Recovery & Escalation
-- Follow the **72-hour breach notification workflow (`T+0` to `T+72h`)** documented in [`ropa_law0908_gdpr.md`](./ropa_law0908_gdpr.md#3-72-hour-breach-notification-workflow-t0-to-t72h) to notify CISO / DPO, **CNDP** (Moroccan Law 09-08), **Bank Al-Maghrib (BAM)**, and the competent **GDPR** supervisory authority (Art. 33).
+- Follow the breach notification workflow (`T+0` to `T+72h`) documented in [`ropa_law0908_gdpr.md`](./ropa_law0908_gdpr.md#3-72-hour-breach-notification-workflow-t0-to-t72h): **GDPR Art. 33: 72h; CNDP/BAM: notify as good practice (no mandatory deadline under Law 09-08)**.
 - Restore from the latest verified pre-incident backup (`Runbook 4`) onto a clean rebuilt host (`04_host_hardening/` + `03_database_core/`), targeting the BCP **RTO (<= 30 min)** and **RPO (<= 15 min / continuous WAL in prod)** benchmarks in [`sample_audit_evidence_pack.md`](./sample_audit_evidence_pack.md#41-backup--recovery-targets-rto--rpo-vs-lab-verification), and rotate all DB passwords, DEKs (`Runbook 1`), and HMAC keys (`Runbook 2`).
 
 ### 4. Post-Incident Verification

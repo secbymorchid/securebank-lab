@@ -109,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
             sslmode=sslmode,
         ) as db_conn:
             with db_conn.cursor() as cursor:
-                # Hack: using SET LOCAL here so the DEK/context GUCs are scoped to this transaction and never leak into PostgreSQL query logs
+                # Note: using SET LOCAL here so the DEK/context GUCs are scoped to this transaction and never leak into PostgreSQL query logs
                 for guc_name, guc_val in gucs.items():
                     cursor.execute("SELECT set_config(%s, %s, true);", (guc_name, guc_val))
 

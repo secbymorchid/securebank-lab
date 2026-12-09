@@ -63,7 +63,7 @@ def run_via_psycopg(
     with psycopg.connect(**conn_kwargs) as pg_conn:
         with pg_conn.cursor() as cursor:
             # Note: transaction-level advisory lock prevents two concurrent API calls from grabbing the same prev_hash
-            # Hack: using SET LOCAL here so the HMAC key is scoped to this transaction and never leaks into PostgreSQL query logs
+            # Note: using SET LOCAL here so the HMAC key is scoped to this transaction and never leaks into PostgreSQL query logs
             cursor.execute("SELECT set_config('app.audit_hmac_key', %s, true);", (hmac_key,))
             # TODO: batch checkpoint verification in chunks of 50k rows once audit_log grows in prod; single-pass works for now
             cursor.execute(

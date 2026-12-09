@@ -79,7 +79,7 @@ def run_export_dsar(args: argparse.Namespace, sslmode: str) -> dict[str, Any]:
         sslmode=sslmode,
     ) as db_conn:
         with db_conn.cursor() as cursor:
-            # Hack: using SET LOCAL here so tenant context never leaks across pooled sessions
+            # Note: using SET LOCAL here so tenant context never leaks across pooled sessions
             cursor.execute("SELECT set_config('app.current_client_id', %s, true);", (str(args.client_id),))
             if args.actor_id:
                 cursor.execute("SELECT set_config('app.current_actor_id', %s, true);", (args.actor_id,))
@@ -161,7 +161,7 @@ def run_lock_or_anonymize(args: argparse.Namespace, sslmode: str) -> dict[str, A
     )
     with psycopg.connect(**conn_kwargs) as pg_conn:
         with pg_conn.cursor() as cur:
-            # Hack: using SET LOCAL here so DEK/HMAC secrets stay scoped to this transaction
+            # Note: using SET LOCAL here so DEK/HMAC secrets stay scoped to this transaction
             cur.execute("SELECT set_config('app.audit_hmac_key', %s, true);", (hmac_key,))
             if banking_dek.strip():
                 cur.execute("SELECT set_config('app.banking_dek', %s, true);", (banking_dek,))
