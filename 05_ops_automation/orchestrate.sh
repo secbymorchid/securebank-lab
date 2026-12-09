@@ -49,7 +49,7 @@ usage() {
     cat <<'EOF'
 Usage: orchestrate.sh [OPTIONS]
 
-Orchestrate SecureBank Phase 3 (PostgreSQL hardening + 30-test suite) and/or
+Orchestrate SecureBank Phase 3 (PostgreSQL hardening + 31-test suite) and/or
 Phase 4 (Ubuntu 22.04/24.04 Linux hardening + read-only verification).
 
 Options:
@@ -114,7 +114,7 @@ init_logging() {
 
 run_db_stage() {
     local deploy_sql="${REPO_ROOT}/03_database_core/00_deploy_all.sql"
-    log "Stage [db]: Deploying DB security controls & 30-test suite (${deploy_sql})"
+    log "Stage [db]: Deploying DB security controls & 31-test suite (${deploy_sql})"
 
     if [[ "${DRY_RUN}" -eq 1 ]]; then
         log "[DRY-RUN] psql -h ${PGHOST} -p ${PGPORT} -U ${PGUSER} -d ${PGDATABASE} -v ON_ERROR_STOP=1 -f ${deploy_sql}"

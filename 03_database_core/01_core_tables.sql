@@ -1,6 +1,5 @@
 -- 01_core_tables.sql - core schemas + tables for securebank (PG 15+)
 -- banking / iam / audit schemas (nothing in public)
--- v1.2 2024-10-xx [TICKET-088]
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
@@ -51,7 +50,7 @@ create table if not exists banking.product (
         check (interest_rate >= 0.00 and interest_rate <= 100.00)
 );
 
--- actor_id is what audit_log stores instead of raw PII (see #112)
+-- actor_id is what audit_log stores instead of raw PII
 CREATE TABLE IF NOT EXISTS banking.client (
     client_id       BIGINT GENERATED ALWAYS AS IDENTITY,
     actor_id        UUID NOT NULL DEFAULT gen_random_uuid(),

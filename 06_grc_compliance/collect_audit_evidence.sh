@@ -166,7 +166,7 @@ collect_evidence() {
 - **Secret Hygiene:** No environment secrets, passwords, private keys, DEKs, or HMAC keys were read or recorded.
 
 ## Covered Directories
-- \`03_database_core/\` (PostgreSQL 15+ schema, RBAC, RLS, WORM triggers, pgcrypto, masked views, HMAC hash chain, 30-test suite)
+- \`03_database_core/\` (PostgreSQL 15+ schema, RBAC, RLS, WORM triggers, pgcrypto, masked views, HMAC hash chain, 31-test suite)
 - \`04_host_hardening/\` (Ubuntu 22.04/24.04 users/sudo, SSH, UFW/sysctl, Fail2Ban, auditd/rsyslog, host permissions/PG configs, verifier)
 - \`05_ops_automation/\` (Orchestrator, TCP role verifier, audit chain runner, backup/restore drill, CI checks)
 - \`06_grc_compliance/\` (GRC control mapping notes, STRIDE threat analysis, rotation & IR runbooks, evidence collector)

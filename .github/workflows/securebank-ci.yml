@@ -96,7 +96,7 @@ jobs:
             echo "PGUSER=postgres"
           } >> "${GITHUB_ENV}"
 
-      - name: Deploy Phase 3 controls & run 30-test suite (Pass 1 & Pass 2)
+      - name: Deploy Phase 3 controls & run 31-test suite (Pass 1 & Pass 2)
         env:
           PGPASSWORD: ${{ format('ci-ephemeral-{0}-{1}', github.run_id, github.run_attempt) }}
         run: |

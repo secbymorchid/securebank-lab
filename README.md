@@ -27,8 +27,8 @@ The core idea behind this lab is **Zero-Trust** paired with practical **Defense-
 | Area | Directory / File | What Lives Here |
 |---|---|---|
 | **Data Modeling** | [`01_data_modeling/`](./01_data_modeling/) | PowerDesigner CDM (`SecureBank_CDM.cdm`), MCD diagram, naming conventions, data classification, and 15-entity dictionary |
-| **Architecture** | [`02_architecture/`](./02_architecture/README.md) | Level-1 DFD (`X1`–`X19`), design-stage STRIDE model, C4 Context/Container, auth/crypto sequence, network & SOC IR diagrams |
-| **Database Core** | [`03_database_core/`](./03_database_core/) | `00_deploy_all.sql` runner + `01_core_tables.sql` through `08_security_test_suite.sql` (`30` automated assertions) |
+| **Architecture** | [`02_architecture/`](./02_architecture/README.md) | Level-1 DFD (`X1`–`X19`), design-stage STRIDE model, C4 Context/Container, auth/crypto sequence, Ubuntu/UFW network segmentation & SOC IR diagrams |
+| **Database Core** | [`03_database_core/`](./03_database_core/) | `00_deploy_all.sql` runner + `01_core_tables.sql` through `08_security_test_suite.sql` (`31` automated assertions) |
 | **Host Hardening** | [`04_host_hardening/`](./04_host_hardening/) | `01_users_and_sudo.sh` through `07_audit_host_hardening.sh` (`C01`–`C10` read-only compliance auditor) |
 | **Ops & CI Automation** | [`05_ops_automation/`](./05_ops_automation/) | `orchestrate.sh`, `verify_tcp_roles.py`, `audit_chain_runner.py`, `backup_restore_drill.sh`, `run_ci_checks.sh` |
 | **GRC & Threat Analysis** | [`06_grc_compliance/`](./06_grc_compliance/) | `control_mapping_notes.md`, `stride_threat_analysis.md`, `ir_and_key_rotation_runbook.md`, `collect_audit_evidence.sh` |
@@ -80,8 +80,17 @@ bash 05_ops_automation/orchestrate.sh --stage all --dry-run
   - LF line endings (`CR_BYTES=0`), `bash -n` across `04_host_hardening/`, `05_ops_automation/`, `06_grc_compliance/`, and `07_app_services/`, `python3 -m py_compile` across all Python tools, plus `--help` / `--dry-run` smoke checks via `run_ci_checks.sh` and `verify_integration.sh`.
 - **GitHub Actions CI (`.github/workflows/securebank-ci.yml`):**
   - `static-and-dryrun`: runs `05_ops_automation/run_ci_checks.sh`, `07_app_services/verify_integration.sh`, and `shellcheck` across all shell scripts.
-  - `live-db-runtime`: spins up `postgres:15` + `postgresql-client-15` + `psycopg[binary]` to run two-pass `03_database_core/00_deploy_all.sql` (`30/30` assertions `T01`–`T30` inside `BEGIN; ... ROLLBACK;`), `verify_tcp_roles.py` SCRAM checks across all 5 `svc_*` roles, `backup_restore_drill.sh` (`pg_dump -Fc` + scratch restore + `08_security_test_suite.sql`), live `psycopg` smoke queries for `07_app_services/*.py`, and `audit_chain_runner.py` verification + checkpoint anchoring.
+  - `live-db-runtime`: spins up `postgres:15` + `postgresql-client-15` + `psycopg[binary]` to run two-pass `03_database_core/00_deploy_all.sql` (`31/31` assertions `T01`–`T31` inside `BEGIN; ... ROLLBACK;`), `verify_tcp_roles.py` SCRAM checks across all 5 `svc_*` roles, `backup_restore_drill.sh` (`pg_dump -Fc` + scratch restore + `08_security_test_suite.sql`), live `psycopg` smoke queries for `07_app_services/*.py`, and `audit_chain_runner.py` verification + checkpoint anchoring.
   - `live-ubuntu-hardening`: runs `04_host_hardening/01_users_and_sudo.sh` through `07_audit_host_hardening.sh` inside a `--privileged` `ubuntu:24.04` container, validating `visudo -cf`, `sshd -t`, `fail2ban-client -t`, `augenrules --check`, `rsyslogd -N1`, PostgreSQL host config, and `C01`–`C10`.
+
+---
+
+## Limitations
+
+- **A compromised app can bypass RLS:** Because `svc_api`, `svc_iam`, and `svc_branch` supply `app.current_client_id`, `app.current_agency_id`, and `app.audit_hmac_key` via `SET LOCAL`, an attacker with RCE in the application tier can set arbitrary GUC values for their own role and read/write any row that role is permitted to access, or forge HMACs on newly inserted audit rows.
+- **Superusers can bypass everything:** The PostgreSQL `postgres` superuser (and OS `root`) bypasses `FORCE ROW LEVEL SECURITY`, can disable WORM triggers (`ALTER TABLE ... DISABLE TRIGGER`), and can read active `SET LOCAL` DEKs out of backend memory.
+- **Deleting the latest audit rows can go unnoticed:** `audit.fn_verify_audit_chain()` checks prefix continuity up to the rows currently present; if a superuser disables triggers and deletes trailing rows written *after* the most recent `audit.audit_checkpoint`, the shortened chain still verifies cleanly until compared against an external checkpoint.
+- **Vault, FastAPI, WAF, and SIEM are design only:** Those components appear in the `02_architecture/` diagrams and `07_app_services/` Python DB helpers/runbooks, but no live FastAPI server, WAF/reverse proxy, HashiCorp Vault server, or SIEM stack is deployed in this repository.
 
 ---
 

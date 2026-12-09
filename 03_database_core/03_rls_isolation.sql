@@ -1,7 +1,6 @@
 -- 03_rls_isolation.sql - row-level security for banking.* and iam.*
 -- app/iam pools MUST use SET LOCAL (never SET) so pgbouncer doesn't leak tenant state across txns
 -- note: regex guards on current_setting() look ugly, see scratchpad/debug_rls_policy.sql for why (empty/bad GUCs threw 22P02)
--- [TICKET-119]
 
 ALTER TABLE banking.client       ENABLE ROW LEVEL SECURITY;
 ALTER TABLE banking.client       FORCE  ROW LEVEL SECURITY;

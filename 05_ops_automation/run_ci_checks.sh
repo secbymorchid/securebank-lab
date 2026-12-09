@@ -39,7 +39,7 @@ Usage: run_ci_checks.sh [OPTIONS]
 
 Run LF line-ending checks (CR_BYTES=0), bash -n syntax validation, Python
 py_compile checks, and --help/--dry-run verification across Phase 4 and Phase 5
-automation scripts. Optionally execute Phase 3 SQL deployment + 30-test suite.
+automation scripts. Optionally execute Phase 3 SQL deployment + 31-test suite.
 
 Options:
   --with-db   Also execute 03_database_core/00_deploy_all.sql against PostgreSQL
@@ -151,7 +151,7 @@ main() {
     done
 
     if [[ "${WITH_DB}" -eq 1 ]]; then
-        log "4. Executing database SQL deployment & 30-test security suite (--with-db)"
+        log "4. Executing database SQL deployment & 31-test security suite (--with-db)"
         if ! command -v psql >/dev/null 2>&1; then
             err "psql binary not found for --with-db execution."
             exit 1

@@ -1,7 +1,6 @@
 -- 02_roles_rbac.sql - roles and grants for securebank (PG 15+)
 -- run as postgres after 01_core_tables.sql
 -- NOTE: re-running this wipes function/view grants from 05, 06, 07 -- re-apply those right after
--- v1.4 2024-11-xx [TICKET-104]
 
 -- passwords are set outside git (vault in prod, psql -v in CI)
 DO $$
@@ -24,7 +23,7 @@ DECLARE
 BEGIN
     FOREACH v_role IN ARRAY v_group_roles LOOP
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role) THEN
-            -- hmm, CREATE sets NOINHERIT then ALTER flips it to INHERIT; ask @sam before changing
+            -- CREATE sets NOINHERIT then ALTER flips it to INHERIT; kept as-is for existing pg_roles state
             EXECUTE format(
                 'CREATE ROLE %I NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1',
                 v_role
@@ -84,7 +83,7 @@ revoke all on all tables    in schema public, banking, iam, audit from PUBLIC;
 revoke all on all sequences in schema public, banking, iam, audit from PUBLIC;
 revoke all on all functions in schema public, banking, iam, audit from PUBLIC;
 
--- wipe and rebuild role grants on re-runs (see #218)
+-- wipe and rebuild role grants on re-runs
 REVOKE ALL ON DATABASE securebank FROM role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer, svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
 REVOKE ALL ON SCHEMA banking, iam, audit FROM role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer, svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
 REVOKE ALL ON ALL TABLES IN SCHEMA banking, iam, audit FROM role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer, svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
@@ -178,7 +177,7 @@ GRANT SELECT (client_id, actor_id, first_name, last_name, email, phone, is_activ
     ON banking.client TO role_branch_staff;
 GRANT UPDATE (email, phone, is_active) ON banking.client TO role_branch_staff;
 
--- needed for the KYC screen [TICKET-142]
+-- needed for the KYC screen
 GRANT SELECT (
     kyc_id,
     client_id,
@@ -195,7 +194,7 @@ GRANT UPDATE (verification_status, verified_at, expires_at) ON banking.kyc_docum
 GRANT CONNECT ON DATABASE securebank TO role_soc_readonly;
 GRANT USAGE ON SCHEMA audit TO role_soc_readonly;
 
--- copied from the old bootstrap script; keeps this runnable if audit tables aren't up yet
+-- keeps this runnable if audit tables aren't up yet
 DO $$
 BEGIN
     IF to_regclass('audit.audit_log') IS NOT NULL THEN

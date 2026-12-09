@@ -128,7 +128,7 @@ sudo -u postgres psql -d securebank -c "SELECT checkpoint_id, anchor_log_id, row
 - Restore from the latest verified pre-incident backup (`Runbook 4`) onto a clean rebuilt host (`04_host_hardening/` + `03_database_core/`), targeting the BCP **RTO (<= 30 min)** and **RPO (<= 15 min / continuous WAL in prod)** benchmarks in [`sample_audit_evidence_pack.md`](./sample_audit_evidence_pack.md#41-backup--recovery-targets-rto--rpo-vs-lab-verification), and rotate all DB passwords, DEKs (`Runbook 1`), and HMAC keys (`Runbook 2`).
 
 ### 4. Post-Incident Verification
-- Confirm `audit.fn_verify_audit_chain()` returns `is_valid = true`, `07_audit_host_hardening.sh` exits `0` (`FAIL=0`), and `08_security_test_suite.sql` returns `30/30 PASS`.
+- Confirm `audit.fn_verify_audit_chain()` returns `is_valid = true`, `07_audit_host_hardening.sh` exits `0` (`FAIL=0`), and `08_security_test_suite.sql` returns `31/31 PASS`.
 
 ---
 

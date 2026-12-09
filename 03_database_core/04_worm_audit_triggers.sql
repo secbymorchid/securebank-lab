@@ -64,7 +64,7 @@ BEGIN
             kv.key,
             CASE
                 WHEN kv.key IN (
-                    'first_name', 'last_name', 'email', 'phone', 'address',
+                    'first_name', 'last_name', 'name', 'email', 'phone', 'address',
                     'username', 'account_number', 'user_agent', 'ip_address'
                 )
                   OR left(kv.key, 4) = 'enc_'

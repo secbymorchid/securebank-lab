@@ -1,7 +1,7 @@
 -- 06_masked_views.sql - masking helpers + branch/soc views (PG 15+)
 -- banking views + audit feeds use security_invoker=true so caller RLS still applies.
 -- v_soc_iam_security_posture intentionally omits security_invoker so svc_soc can read
--- posture metrics without touching iam.app_user directly (relies on postgres view owner; see #165)
+-- posture metrics without touching iam.app_user directly (relies on postgres view owner)
 
 CREATE OR REPLACE FUNCTION banking.fn_mask_email(p_email TEXT)
 RETURNS TEXT

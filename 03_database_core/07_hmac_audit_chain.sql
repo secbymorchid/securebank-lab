@@ -63,7 +63,7 @@ CREATE TRIGGER trg_audit_checkpoint_prevent_truncate
     FOR EACH STATEMENT EXECUTE FUNCTION audit.fn_prevent_audit_mutation();
 
 
--- clean up old 11-arg signature from v1.0 [TICKET-155]
+-- clean up old 11-arg signature
 DROP FUNCTION IF EXISTS audit.fn_compute_row_hmac(
     BIGINT, UUID, TEXT, TEXT, BIGINT, JSONB, JSONB, INET, TIMESTAMPTZ, TEXT, TEXT
 );

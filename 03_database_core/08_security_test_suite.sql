@@ -1,4 +1,4 @@
--- 08_security_test_suite.sql - 30 rollback-safe checks (runs inside BEGIN ... ROLLBACK)
+-- 08_security_test_suite.sql - 31 rollback-safe checks (runs inside BEGIN ... ROLLBACK)
 -- expects audit.audit_log to be empty; keys are throwaway gen_random_bytes(32) values
 -- run: psql -h localhost -U postgres -d securebank -v ON_ERROR_STOP=1 -f 03_database_core/08_security_test_suite.sql
 
@@ -989,6 +989,39 @@ BEGIN
     END;
     RESET ROLE;
     PERFORM pg_temp.record_test('T30', '3.3 RLS', 'auth_lookup=true permits login SELECT only and blocks IAM writes', v_priv1 AND v_priv2 AND v_priv3, format('lookup_sel=%s, upd_blk=%s, sess_ins42501=%s', v_priv1, v_priv2, v_priv3));
+
+    -- T31: beneficiary insert scrubs name to [REDACTED]
+    DECLARE
+        v_t31_ben_id  BIGINT;
+        v_t31_log     JSONB;
+    BEGIN
+        PERFORM set_config('app.audit_hmac_key', v_ctx.hmac_key_v1, true);
+        PERFORM set_config('app.banking_dek', v_ctx.banking_dek_v1, true);
+
+        INSERT INTO banking.beneficiary (client_id, enc_iban, name, bank_name)
+        VALUES (
+            v_ctx.client1_id,
+            banking.fn_encrypt_text('MA64011519000001205000313131'),
+            'Beneficiary T31',
+            'Bank T31'
+        )
+        RETURNING beneficiary_id INTO v_t31_ben_id;
+
+        SELECT new_value INTO v_t31_log
+        FROM audit.audit_log
+        WHERE target_entity = 'banking.beneficiary'
+          AND target_id = v_t31_ben_id
+          AND action_type = 'INSERT'
+        ORDER BY log_id DESC
+        LIMIT 1;
+
+        v_ok := (
+            v_t31_log IS NOT NULL
+            AND v_t31_log ->> 'name' = '[REDACTED]'
+            AND v_t31_log::TEXT NOT LIKE '%Beneficiary T31%'
+        );
+        PERFORM pg_temp.record_test('T31', '3.4 WORM/Audit', 'Beneficiary insert scrubs name to REDACTED', v_ok, format('ben_id=%s, name=%s', v_t31_ben_id, v_t31_log ->> 'name'));
+    END;
 END $$;
 
 select test_id, domain, test_name, status, detail
@@ -1004,9 +1037,9 @@ BEGIN
     INTO v_total, v_failed
     FROM pg_temp.security_test_results;
 
-    IF v_total <> 30 OR v_failed > 0 THEN
+    IF v_total <> 31 OR v_failed > 0 THEN
         RAISE EXCEPTION
-            'SECURITY TEST SUITE FAILED: %/% tests failed (expected 30 PASS).',
+            'SECURITY TEST SUITE FAILED: %/% tests failed (expected 31 PASS).',
             v_failed,
             v_total;
     END IF;

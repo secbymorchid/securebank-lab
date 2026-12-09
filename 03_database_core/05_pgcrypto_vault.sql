@@ -1,7 +1,6 @@
 -- 05_pgcrypto_vault.sql - aes-256 helpers for banking.* and iam.app_user
 -- keys come from vault via SET LOCAL (app.banking_dek / app.iam_dek, min 32 chars)
 -- compress-algo=0 on purpose so ciphertext length doesn't leak via compression
--- v1.3 2024-11-xx [TICKET-131]
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 

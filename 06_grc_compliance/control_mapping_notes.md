@@ -30,7 +30,7 @@
 ### SB-04 — WORM Audit Ledger & Automatic PII/Ciphertext Scrubbing
 - **Frameworks:** **ISO/IEC 27001:2022** `A.8.15`, `A.5.28` | **PCI-DSS v4.0** Req. `10.2`, `10.3` | **GDPR** Art. `17` vs. `6(1)(c)`, `32` | **Moroccan Law 09-08** Art. `23`
 - **Implementation:** [`03_database_core/04_worm_audit_triggers.sql`](../03_database_core/04_worm_audit_triggers.sql) — WORM `audit.fn_prevent_audit_mutation()` (`ERRCODE = '42501'`) on `BEFORE UPDATE OR DELETE` and `BEFORE TRUNCATE`; `SECURITY DEFINER` `audit.fn_log_dml_change()` across 12 `banking.*`/`iam.*` tables; `audit.fn_scrub_audit_jsonb()` redacting PII, `username`, `account_number`, `user_agent`, `ip_address`, and all `enc_*` keys to `'[REDACTED]'`.
-- **Verification:** `08_security_test_suite.sql` (`T10`–`T12`, `T29`) proving unprivileged `svc_api` `UPDATE` scrubbing and `42501` WORM rejection.
+- **Verification:** `08_security_test_suite.sql` (`T10`–`T12`, `T29`, `T31`) proving unprivileged `svc_api` `UPDATE` scrubbing and `42501` WORM rejection.
 - **Engineering Rationale & Verification Note:** Two subtle traps here: (1) If DML triggers dump raw `to_jsonb(NEW)` into an immutable WORM ledger, you either leak PII/ciphertext to SOC analysts or violate GDPR Art. 17 erasure later; scrubbing to `'[REDACTED]'` + logging only pseudonymized `actor_id` UUIDs reconciles both (`T10`, `T29`). (2) `TRUNCATE` bypasses row-level `BEFORE DELETE` triggers in PostgreSQL unless you also attach a statement-level `BEFORE TRUNCATE` trigger (`T11`, `T12`).
 
 ### SB-05 — Domain-Separated `pgcrypto` Column Encryption & Key Rotation
@@ -79,7 +79,7 @@
 - **Frameworks:** **ISO/IEC 27001:2022** `A.8.13`, `A.8.25`, `A.8.29`, Clauses `6`/`8`/`9`/`10` | **PCI-DSS v4.0** Req. `6.3`, `11`, `12.9`, `12.10` | **GDPR** Art. `30`, `32(1)(d)`, `33` | **Moroccan Law 09-08** Art. `5`, `10`, `23`
 - **Implementation:** [`05_ops_automation/`](../05_ops_automation/), [`.github/workflows/securebank-ci.yml`](../.github/workflows/securebank-ci.yml), [`06_grc_compliance/`](../06_grc_compliance/), [`07_app_services/`](../07_app_services/).
 - **Verification:** `run_ci_checks.sh`, `verify_integration.sh`, `collect_audit_evidence.sh --dry-run`, and 3-job GitHub Actions CI (`static-and-dryrun`, `live-db-runtime`, `live-ubuntu-hardening`).
-- **Engineering Rationale & Verification Note:** Untested backups are just optimism. `backup_restore_drill.sh` verifies archive TOC integrity (`pg_restore --list`), restores into an isolated scratch DB, and executes `08_security_test_suite.sql` (`30/30` assertions) so both recoverability and security posture are continuously proven.
+- **Engineering Rationale & Verification Note:** Untested backups are just optimism. `backup_restore_drill.sh` verifies archive TOC integrity (`pg_restore --list`), restores into an isolated scratch DB, and executes `08_security_test_suite.sql` (`31/31` assertions) so both recoverability and security posture are continuously proven.
 
 ---
 
