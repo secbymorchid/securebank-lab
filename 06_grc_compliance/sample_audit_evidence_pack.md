@@ -1,7 +1,7 @@
 # Sample IT Audit Evidence Pack (ToD vs. ToE — Lab Simulation)
 
 **Author:** Moad Morchid (MGSI, ENSAO)  
-**Important Label:** **LAB SIMULATION.** All person names, ticket IDs, and review sign-offs below are realistic mock artifacts created to illustrate Big 4 / Tier-1 Bank **Test of Operating Effectiveness (ToE)** documentation. Automated **Test of Design (ToD)** results reference actual scripts and live CI checks in this repository.
+**Lab simulation.** The accounts, findings, dates, tickets and sign-offs below are fictional. The SQL test definitions and CI workflow are available for inspection. They cannot establish that an organization carried out these reviews.
 
 ---
 
@@ -9,7 +9,7 @@
 
 | Audit Phase | What It Proves | How It Is Evidenced in `securebank-lab` |
 |---|---|---|
-| **Test of Design (ToD)** | Controls are properly architected and technically enforce least privilege, isolation, encryption, and WORM logging at a point in time. | Automated and reproducible via the 3-job GitHub Actions pipeline ([`.github/workflows/securebank-ci.yml`](../.github/workflows/securebank-ci.yml)): `static-and-dryrun` (`run_ci_checks.sh`, `verify_integration.sh`, `shellcheck`), `live-db-runtime` (`00_deploy_all.sql` `31/31` assertions, `verify_tcp_roles.py`, `backup_restore_drill.sh`, `audit_chain_runner.py`), and `live-ubuntu-hardening` (`07_audit_host_hardening.sh` `C01`–`C10`). |
+| **Test of Design (ToD)** | A specific test input produces the expected result in the lab. | Automated and reproducible via the 3-job GitHub Actions pipeline ([`.github/workflows/securebank-ci.yml`](../.github/workflows/securebank-ci.yml)): `static-and-dryrun` (`run_ci_checks.sh`, `verify_integration.sh`, `shellcheck`), `live-db-runtime` (`00_deploy_all.sql` `31/31` assertions, `verify_tcp_roles.py`, `backup_restore_drill.sh`, `audit_chain_runner.py`), and `live-ubuntu-hardening` (`07_audit_host_hardening.sh` `C01`–`C10`). |
 | **Test of Operating Effectiveness (ToE)** | Controls operate consistently over an audit period (quarterly access reviews, exception remediation, change approvals, and periodic restore drills). | Requires human governance artifacts over time: Quarterly User Access Reviews (Sample 1), Audit Exception Remediation Logs (Sample 2), and dated Backup/BCP & CI Execution Snapshots (Sample 3) bundled via [`collect_audit_evidence.sh`](./collect_audit_evidence.sh). |
 
 ---
@@ -49,13 +49,15 @@
 ## 4. Sample 3 — BCP Recovery & CI Verification Snapshot
 
 ### 4.1 Backup & Recovery Targets (RTO / RPO) vs. Lab Verification
-| Metric | Tier-1 Target | Lab Measurement / Mechanism | Evidence & Scope Caveat |
-|---|---|---|---|
-| **RTO (Recovery Time Objective)** | **<= 30 minutes** (Single-node DB restore & security baseline re-apply) | **< 2 minutes** in automated lab scratch-restore drill (`pg_dump -Fc` + `createdb` + `pg_restore --no-owner --no-acl` + `08_security_test_suite.sql` 31/31 assertions). | Measured by [`backup_restore_drill.sh`](../05_ops_automation/backup_restore_drill.sh) in CI `live-db-runtime` on small lab dataset; production multi-GB databases require streaming replicas + PITR WAL replay to hold `< 30 min` RTO. |
-| **RPO (Recovery Point Objective)** | **<= 15 minutes** (0-data-loss synchronous standby for Tier-1 ledger in prod) | **Snapshot-interval RPO** (`pg_dump -Fc` daily/pre-change with `KEEP_LAST=7` retention in lab). | `backup_restore_drill.sh` proves archive integrity (`pg_restore --list`) and security-control survival post-restore; production `< 15 min` RPO requires continuous PostgreSQL WAL archiving (`archive_mode = on`) to immutable off-site storage. |
+| Metric | Example objective | What the drill records |
+| --- | --- | --- |
+| Recovery time (RTO) | 30 minutes | The script checks that a restore completes. It does not time service recovery. |
+| Recovery point (RPO) | 15 minutes | The drill uses a snapshot. It does not measure the age of the last recoverable transaction. |
+
+The [drill](../05_ops_automation/backup_restore_drill.sh) restores a scratch database without ownership or grants, drops it and runs the SQL suite on the source. To assess the recovered environment, a separate exercise would need to check permissions on the restored copy and record recovery times.
 
 ### 4.2 Automated CI Control Evidence (`.github/workflows/securebank-ci.yml`)
-| CI Job Name | Controls Covered | Measured Checks Executed |
+| CI Job Name | Controls Covered | Checks in the workflow |
 |---|---|---|
 | `static-and-dryrun` | Hygiene, Shell/Python SDLC (`A.8.25`, `A.8.29`) | `05_ops_automation/run_ci_checks.sh`, `07_app_services/verify_integration.sh`, `shellcheck` across `04_host_hardening/`, `05_ops_automation/`, `06_grc_compliance/`, `07_app_services/`. |
 | `live-db-runtime` | DB RBAC, RLS, Crypto, WORM, HMAC Chain, Backup Drill (`SB-01`–`SB-07`, `SB-12`) | `postgres:15` + `postgresql-client-15`: two-pass `03_database_core/00_deploy_all.sql` (`31/31` tests), `verify_tcp_roles.py` across all 5 `svc_*` roles, `backup_restore_drill.sh`, live `psycopg` smoke tests (`07_app_services/*.py`), and `audit_chain_runner.py` + `audit.fn_create_audit_checkpoint('ci-v1.1')`. |

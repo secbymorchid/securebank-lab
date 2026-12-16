@@ -1,4 +1,4 @@
-# SecureBank Lab — Enterprise Data Classification & GRC Control Matrix
+# Data classification and handling
 
 **Document Reference:** `SB-POL-DC-001`  
 **Version:** `1.0`  

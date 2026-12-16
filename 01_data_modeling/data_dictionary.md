@@ -1,4 +1,4 @@
-# SecureBank Lab — Enterprise Data Dictionary
+# Data dictionary
 
 **Document Reference:** `SB-DOC-DD-001`  
 **Version:** `1.0`  

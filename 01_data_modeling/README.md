@@ -1,21 +1,14 @@
-# Phase 1: Data Modeling & GRC Architecture
+# Data model
 
-This directory contains the conceptual data model and governance documentation for **SecureBank Lab**. 
+The [PowerDesigner model](SecureBank_CDM.cdm) describes 15 conceptual entities. The [diagram](diagrams/MCD.png) shows how clients, accounts and branches relate to users, roles and audit records.
 
-Before writing any SQL or provisioning PostgreSQL, the goal of this phase was to design the banking domain and its security controls together. In most projects, security and compliance are bolted on after the database is already built. Here, access control, auditability, and data protection are baked directly into the initial conceptual schema.
+One distinction matters when reading the SQL. A client holds accounts. A user signs in. The physical model calls the login table `iam.app_user` and allows a login to reference a client or an employee, never both. The [table definitions](../03_database_core/01_core_tables.sql) also include the association tables and audit checkpoints used by the implementation.
 
-## Repository Contents
+## Tracing a field
 
-* **`SecureBank_CDM.cdm`** The SAP PowerDesigner Conceptual Data Model (15 entities, 14 relationships). I built this as a "rich" CDM: it preserves pure conceptual business rules and many-to-many relationships while already defining primary identifiers and conceptual data types to ensure a clean generation path toward the Logical and Physical models.
-* **`diagrams/MCD.png`**  High-resolution export of the complete conceptual diagram (covering both the 9 core banking entities and the 6 security/SOC entities).
-* **`00_naming_conventions.md`**  Our engineering standard for naming entities, attributes, and constraints. This isn't just for readability; it acts as a schema-level security control so automated scripts can immediately spot sensitive fields.
-* **`classification.md`**  The GRC data classification policy. It defines our four sensitivity tiers (`Public`, `Internal`, `Confidential`, `Secret`) and maps them directly to **ISO/IEC 27001:2022** controls and **RGPD (GDPR)** requirements.
-* **`data_dictionary.md`**  The complete attribute-by-attribute reference bridging the PowerDesigner diagram and the classification matrix. Every field across all 15 entities is documented with its data type, mandatory status, business owner, sensitivity tier, and specific ISO 27001 control.
+For a card number, start in the [data dictionary](data_dictionary.md), then check the [classification matrix](classification.md). The `enc_` prefix flags a sensitive field for review. Its actual protection depends on the code that writes it and the grants that control access.
 
-## Architectural Decisions & Security-by-Design
-
-Rather than treating the database as a passive storage layer, this model enforces three core security patterns from day one:
-
-1. **Deterministic Encryption Governance (`enc_` Prefix):** Any attribute prefixed with `enc_` (such as `enc_cin`, `enc_iban`, `enc_card_number`, or `enc_password_hash`) is automatically governed as `Secret` under ISO 27001 A.8.24 and RGPD Art. 32. This makes sensitive columns impossible to miss during code reviews or physical database migration.
-2. **Native RBAC & Session Tracking:** User authentication (`User`, `Session`) and authorization (`Role`, `Permission`) are modeled alongside retail banking entities (`Client`, `Account`, `Transaction`), ensuring strict separation of duties between customers, branch employees, and SOC staff.
-3. **Tamper-Evident Auditing & SOC Triage:** The `AuditLog` entity is designed with cryptographic hash-chaining (`previous_hash` and `enc_log_hash`) so that any unauthorized database modification breaks the chain and triggers an investigation in the `Incident` table.
+- [Naming conventions](00_naming_conventions.md) explain the field names in the model.
+- [Encryption helpers](../03_database_core/05_pgcrypto_vault.sql) handle the banking and identity keys separately.
+- [Masked views](../03_database_core/06_masked_views.sql) define what branch staff see.
+- [Test T19](../03_database_core/08_security_test_suite.sql) checks the displayed card number and the denial of direct access to the encrypted column.

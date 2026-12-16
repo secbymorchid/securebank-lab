@@ -14,7 +14,7 @@
    ```bash
    sudo -u postgres psql -d securebank -c "SELECT now(), count(*) AS active_sessions FROM pg_stat_activity WHERE datname = 'securebank';"
    ```
-2. Verify `log_statement = 'ddl'` is active so `SET LOCAL` key assignments are never logged:
+2. Review statement logging alongside error and client logging. The lab expects `log_statement = 'ddl'`.
    ```bash
    sudo -u postgres psql -d securebank -c "SHOW log_statement;"
    ```
@@ -146,7 +146,7 @@ bash 05_ops_automation/backup_restore_drill.sh \
   --backup-dir 05_ops_automation/backups \
   --dbname securebank
 ```
-This creates a `pg_dump -Fc` snapshot, verifies `pg_restore --list`, restores into an ephemeral `sb_restore_drill_<pid>` database (auto-dropped on exit), executes `03_database_core/08_security_test_suite.sql` (`BEGIN; ... ROLLBACK;`), and prunes snapshots beyond `KEEP_LAST=7`.
+Use a disposable lab database with an empty audit log and a dedicated backup directory. The script checks the archive listing and restores a scratch database without ownership or grants. It drops the scratch copy before testing the original database, then prunes old dumps in the selected directory.
 
 ### 3. Emergency Service-Role Credential Containment
 If a service credential (`svc_*`) is suspected compromised:

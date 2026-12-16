@@ -1,6 +1,6 @@
 # SecureBank: STRIDE Threat Model
 
-> **Phase Scope:** This document captures the **Phase 2 design-stage architectural STRIDE model** (DFD & `X1`–`X19` flows). For the **post-implementation STRIDE threat analysis, implemented control verification, and Residual Risk Register**, see [06_grc_compliance/stride_threat_analysis.md](../06_grc_compliance/stride_threat_analysis.md).
+This model traces flows X1 through X19 in the proposed system. For the current implementation, see the [risk analysis](../06_grc_compliance/stride_threat_analysis.md).
 
 ## 1. DFD Legend & Scope
 - **Process:** Rounded rectangle `(...)` (handles logic / routing)
