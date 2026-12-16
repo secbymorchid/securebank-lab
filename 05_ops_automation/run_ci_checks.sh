@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check shell syntax, Python compilation and CLI previews.
+# Check shell syntax, Python compilation, unit tests and CLI previews.
 # Only --with-db runs the SQL deployment. Use an isolated lab database.
 
 set -euo pipefail
@@ -29,7 +29,7 @@ usage() {
 Usage: run_ci_checks.sh [OPTIONS]
 
 Run LF line-ending checks (CR_BYTES=0), bash -n syntax validation, Python
-py_compile checks, and --help/--dry-run verification across Phase 4 and Phase 5
+py_compile checks, audit parser tests, and --help/--dry-run verification across Phase 4 and Phase 5
 automation scripts. Optionally execute Phase 3 SQL deployment + 31-test suite.
 
 Options:
@@ -79,7 +79,7 @@ main() {
 
     if [[ "${DRY_RUN}" -eq 1 ]]; then
         log "[DRY-RUN] Check CR_BYTES=0 and bash -n on 04_host_hardening/*.sh and 05_ops_automation/*.sh"
-        log "[DRY-RUN] Run python -m py_compile on 05_ops_automation/*.py"
+        log "[DRY-RUN] Compile the Python tools and run the audit report tests"
         log "[DRY-RUN] Run --help and --dry-run on 07_audit_host_hardening.sh, orchestrate.sh, verify_tcp_roles.py, audit_chain_runner.py, backup_restore_drill.sh"
         if [[ "${WITH_DB}" -eq 1 ]]; then
             log "[DRY-RUN] psql -h ${PGHOST} -p ${PGPORT} -U ${PGUSER} -d ${PGDATABASE} -v ON_ERROR_STOP=1 -f ${REPO_ROOT}/03_database_core/00_deploy_all.sql"
@@ -118,7 +118,10 @@ main() {
         log "  [OK] py_compile: ${f#"${REPO_ROOT}/"}"
     done
 
-    log "3. Verifying --help and --dry-run on key host & ops entrypoints"
+    log "3. Testing the audit report parser"
+    "${py_bin}" -m unittest discover -s "${SCRIPT_DIR}" -p 'test_*.py'
+
+    log "4. Verifying --help and --dry-run on key host & ops entrypoints"
     local -a cli_sh=(
         "${REPO_ROOT}/04_host_hardening/07_audit_host_hardening.sh"
         "${REPO_ROOT}/05_ops_automation/orchestrate.sh"
@@ -142,7 +145,7 @@ main() {
     done
 
     if [[ "${WITH_DB}" -eq 1 ]]; then
-        log "4. Executing database SQL deployment & 31-test security suite (--with-db)"
+        log "5. Executing database SQL deployment & 31-test security suite (--with-db)"
         if ! command -v psql >/dev/null 2>&1; then
             err "psql binary not found for --with-db execution."
             exit 1
