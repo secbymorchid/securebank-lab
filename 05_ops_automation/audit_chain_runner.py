@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the HMAC-SHA256 audit ledger and optionally anchor a checkpoint."""
+"""Verify the audit chain and optionally record a checkpoint reference."""
 
 from __future__ import annotations
 
@@ -27,12 +27,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         )
     )
     parser.add_argument("--host", default=os.environ.get("PGHOST", "localhost"), help="PostgreSQL host")
-    parser.add_argument("--port", type=int, default=int(os.environ.get("PGPORT", "5432")), help="PostgreSQL port")
-    parser.add_argument("--dbname", default=os.environ.get("PGDATABASE", "securebank"), help="Target database")
+    parser.add_argument(
+        "--port", type=int, default=int(os.environ.get("PGPORT", "5432")), help="PostgreSQL port"
+    )
+    parser.add_argument(
+        "--dbname", default=os.environ.get("PGDATABASE", "securebank"), help="Target database"
+    )
     parser.add_argument("--user", default=os.environ.get("PGUSER", "svc_soc"), help="Database user")
-    parser.add_argument("--checkpoint-ref", default=None, help="Optional Vault/SIEM anchor reference to persist")
-    parser.add_argument("--output-json", type=Path, default=None, help="Optional JSON report output file path")
-    parser.add_argument("--dry-run", action="store_true", help="Print planned verification steps without connecting")
+    parser.add_argument(
+        "--checkpoint-ref", default=None, help="Optional Vault/SIEM anchor reference to persist"
+    )
+    parser.add_argument(
+        "--output-json", type=Path, default=None, help="Optional JSON report output file path"
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Print planned verification steps without connecting"
+    )
     return parser.parse_args(argv)
 
 
@@ -49,7 +59,7 @@ def run_via_psycopg(
     hmac_key: str,
     password: str | None,
 ) -> tuple[bool, int, int | None, str, int | None]:
-    """Run chain verification and optional checkpoint anchoring via psycopg."""
+    """Record a checkpoint only after the verifier returns a valid result."""
     conn_kwargs: dict[str, Any] = {
         "host": args.host,
         "port": args.port,
@@ -62,10 +72,8 @@ def run_via_psycopg(
     checkpoint_id: int | None = None
     with psycopg.connect(**conn_kwargs) as pg_conn:
         with pg_conn.cursor() as cursor:
-            # Note: transaction-level advisory lock prevents two concurrent API calls from grabbing the same prev_hash
-            # Note: using SET LOCAL here so the HMAC key is scoped to this transaction and never leaks into PostgreSQL query logs
+            # Keep the key local to the transaction that verifies the chain.
             cursor.execute("SELECT set_config('app.audit_hmac_key', %s, true);", (hmac_key,))
-            # TODO: batch checkpoint verification in chunks of 50k rows once audit_log grows in prod; single-pass works for now
             cursor.execute(
                 "SELECT is_valid, checked_rows, first_broken_log_id, failure_reason "
                 "FROM audit.fn_verify_audit_chain();"
@@ -88,7 +96,7 @@ def run_via_psql(
     hmac_key: str,
     password: str | None,
 ) -> tuple[bool, int, int | None, str, int | None]:
-    """Execute chain verification (and optional checkpoint) using psql subprocess."""
+    """Use the psql client when psycopg is unavailable."""
     psql_bin = shutil.which("psql")
     if not psql_bin:
         raise RuntimeError("Neither psycopg nor psql binary is available.")
@@ -113,7 +121,20 @@ def run_via_psql(
     sql_parts.append("COMMIT;")
 
     proc = subprocess.run(
-        [psql_bin, "-h", args.host, "-p", str(args.port), "-U", args.user, "-d", args.dbname, "-At", "-v", "ON_ERROR_STOP=1"],
+        [
+            psql_bin,
+            "-h",
+            args.host,
+            "-p",
+            str(args.port),
+            "-U",
+            args.user,
+            "-d",
+            args.dbname,
+            "-At",
+            "-v",
+            "ON_ERROR_STOP=1",
+        ],
         input="\n".join(sql_parts),
         env=env,
         capture_output=True,
@@ -123,7 +144,12 @@ def run_via_psql(
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip() or f"psql exited with code {proc.returncode}")
 
-    lines = [ln.strip() for ln in proc.stdout.splitlines() if "|" in ln]
+    return _parse_psql_report(proc.stdout)
+
+
+def _parse_psql_report(output: str) -> tuple[bool, int, int | None, str, int | None]:
+    """Ignore status lines and read the verifier row plus any checkpoint ID."""
+    lines = [line.strip() for line in output.splitlines() if "|" in line]
     if not lines:
         raise RuntimeError("No verification output returned from audit.fn_verify_audit_chain().")
 
@@ -134,20 +160,21 @@ def run_via_psql(
     reason = parts[3]
 
     checkpoint_id: int | None = None
-    for ln in lines[1:]:
-        if ln.startswith("CHECKPOINT|"):
-            checkpoint_id = int(ln.split("|", 1)[1])
+    for line in lines[1:]:
+        if line.startswith("CHECKPOINT|"):
+            checkpoint_id = int(line.split("|", 1)[1])
 
     return is_valid, checked_rows, broken_id, reason, checkpoint_id
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Entrypoint."""
     args = parse_args(argv)
 
     if args.dry_run:
         print(f"[DRY-RUN] Target PostgreSQL: {args.host}:{args.port}/{args.dbname} (user={args.user})")
-        print("[DRY-RUN] Would read SB_AUDIT_HMAC_KEY from env (never persisted) and execute audit.fn_verify_audit_chain()")
+        print(
+            "[DRY-RUN] Would read SB_AUDIT_HMAC_KEY from env (never persisted) and execute audit.fn_verify_audit_chain()"
+        )
         if args.checkpoint_ref:
             print(f"[DRY-RUN] Would call audit.fn_create_audit_checkpoint({args.checkpoint_ref!r})")
         print(f"[DRY-RUN] JSON report target: {args.output_json if args.output_json else 'stdout'}")
@@ -155,7 +182,10 @@ def main(argv: list[str] | None = None) -> int:
 
     hmac_key = os.environ.get("SB_AUDIT_HMAC_KEY", "")
     if len(hmac_key.strip()) < 32:
-        print("[ERROR] SB_AUDIT_HMAC_KEY environment variable missing or shorter than 32 characters.", file=sys.stderr)
+        print(
+            "[ERROR] SB_AUDIT_HMAC_KEY environment variable missing or shorter than 32 characters.",
+            file=sys.stderr,
+        )
         return 2
 
     password = os.environ.get("PGPASSWORD")

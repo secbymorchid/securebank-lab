@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate Vault/env DEK and HMAC secrets and emit parameterized SET LOCAL previews."""
+"""Check environment keys and preview the SQL template without displaying the values."""
 
 from __future__ import annotations
 
@@ -28,7 +28,6 @@ PURPOSE_MAP: dict[str, SecretPurposeSpec] = {
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """Parse CLI arguments."""
     parser = argparse.ArgumentParser(
         description=(
             "Validate runtime DEK / HMAC environment secrets and build parameterized "
@@ -37,7 +36,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--purpose",
-        choices=tuple(PURPOSE_MAP.keys()),
+        choices=tuple(PURPOSE_MAP),
         default="banking-dek",
         help="Target cryptographic key domain (default: banking-dek)",
     )
@@ -61,7 +60,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def get_validated_secret(purpose: str, min_len: int = 32) -> tuple[SecretPurposeSpec, int]:
-    """Validate secret presence and minimum trimmed length without returning secret text."""
+    """Return the key metadata and trimmed length. Keep the value out of the result."""
     spec = PURPOSE_MAP[purpose]
     raw_val = os.environ.get(spec.env_var, "")
     trimmed_len = len(raw_val.strip())
@@ -73,12 +72,11 @@ def get_validated_secret(purpose: str, min_len: int = 32) -> tuple[SecretPurpose
 
 
 def build_sql_preview(guc_name: str) -> str:
-    # Note: using SET LOCAL here so the DEK is scoped to this transaction and never leaks into PostgreSQL query logs
+    # The final argument limits the setting to the current transaction.
     return f"SELECT set_config('{guc_name}', %s, true);"
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Entrypoint."""
     args = parse_args(argv)
     if args.min_len < 1:
         print("[ERROR] --min-len must be >= 1.", file=sys.stderr)

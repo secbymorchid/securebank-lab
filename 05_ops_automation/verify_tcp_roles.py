@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke-test TCP SCRAM-SHA-256 logins and pg_roles isolation for all 5 service roles."""
+"""Check each service login and compare its role settings with the lab defaults."""
 
 from __future__ import annotations
 
@@ -39,7 +39,6 @@ DEFAULT_ROLE_SPECS: tuple[ServiceRoleSpec, ...] = (
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """Parse CLI arguments."""
     parser = argparse.ArgumentParser(
         description=(
             "Verify PostgreSQL TCP connectivity, SCRAM-SHA-256 authentication, and "
@@ -47,12 +46,26 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         )
     )
     parser.add_argument("--host", default=os.environ.get("PGHOST", "localhost"), help="PostgreSQL host")
-    parser.add_argument("--port", type=int, default=int(os.environ.get("PGPORT", "5432")), help="PostgreSQL port")
-    parser.add_argument("--dbname", default=os.environ.get("PGDATABASE", "securebank"), help="Target database")
-    parser.add_argument("--admin-user", default=os.environ.get("PGUSER", "postgres"), help="Admin user for pg_roles check")
-    parser.add_argument("--roles-file", type=Path, default=None, help="Optional JSON file overriding role specs")
-    parser.add_argument("--sslmode", default=os.environ.get("PGSSLMODE", "prefer"), help="PostgreSQL SSL mode")
-    parser.add_argument("--dry-run", action="store_true", help="Print planned role checks without connecting")
+    parser.add_argument(
+        "--port", type=int, default=int(os.environ.get("PGPORT", "5432")), help="PostgreSQL port"
+    )
+    parser.add_argument(
+        "--dbname", default=os.environ.get("PGDATABASE", "securebank"), help="Target database"
+    )
+    parser.add_argument(
+        "--admin-user",
+        default=os.environ.get("PGUSER", "postgres"),
+        help="Admin user for pg_roles check",
+    )
+    parser.add_argument(
+        "--roles-file", type=Path, default=None, help="Optional JSON file overriding role specs"
+    )
+    parser.add_argument(
+        "--sslmode", default=os.environ.get("PGSSLMODE", "prefer"), help="PostgreSQL SSL mode"
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Print planned role checks without connecting"
+    )
     return parser.parse_args(argv)
 
 
@@ -124,19 +137,20 @@ def query_role_metadata(
         }
         if admin_password is not None:
             conn_kwargs["password"] = admin_password
-        with psycopg.connect(**conn_kwargs) as db_conn:
-            with db_conn.cursor() as cur:
-                cur.execute(
-                    "SELECT rolcanlogin, rolconnlimit, COALESCE(rolconfig, ARRAY[]::text[]) "
-                    "FROM pg_roles WHERE rolname = %s",
-                    (spec.role_name,),
-                )
-                row = cur.fetchone()
-                if row is None:
-                    raise RuntimeError(f"Role '{spec.role_name}' not found in pg_roles.")
-                return bool(row[0]), int(row[1]), list(row[2])
+        with psycopg.connect(**conn_kwargs) as db_conn, db_conn.cursor() as cur:
+            cur.execute(
+                "SELECT rolcanlogin, rolconnlimit, COALESCE(rolconfig, ARRAY[]::text[]) "
+                "FROM pg_roles WHERE rolname = %s",
+                (spec.role_name,),
+            )
+            row = cur.fetchone()
+            if row is None:
+                raise RuntimeError(f"Role '{spec.role_name}' not found in pg_roles.")
+            return bool(row[0]), int(row[1]), list(row[2])
 
-    out = query_via_psql(args.host, args.port, args.dbname, args.admin_user, admin_password, args.sslmode, sql)
+    out = query_via_psql(
+        args.host, args.port, args.dbname, args.admin_user, admin_password, args.sslmode, sql
+    )
     if not out:
         raise RuntimeError(f"Role '{spec.role_name}' not found in pg_roles.")
     parts = out.split("|", 2)
@@ -149,18 +163,20 @@ def query_role_metadata(
 def verify_tcp_login(args: argparse.Namespace, spec: ServiceRoleSpec, password: str) -> str:
     """Authenticate over TCP as the service role and return current_user."""
     if psycopg is not None:
-        with psycopg.connect(
-            host=args.host,
-            port=args.port,
-            dbname=args.dbname,
-            user=spec.role_name,
-            password=password,
-            sslmode=args.sslmode,
-        ) as db_conn:
-            with db_conn.cursor() as cur:
-                cur.execute("SELECT current_user;")
-                row = cur.fetchone()
-                return str(row[0]) if row else ""
+        with (
+            psycopg.connect(
+                host=args.host,
+                port=args.port,
+                dbname=args.dbname,
+                user=spec.role_name,
+                password=password,
+                sslmode=args.sslmode,
+            ) as db_conn,
+            db_conn.cursor() as cur,
+        ):
+            cur.execute("SELECT current_user;")
+            row = cur.fetchone()
+            return str(row[0]) if row else ""
 
     return query_via_psql(
         args.host,
@@ -174,12 +190,13 @@ def verify_tcp_login(args: argparse.Namespace, spec: ServiceRoleSpec, password: 
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Entrypoint."""
     args = parse_args(argv)
     specs = load_role_specs(args.roles_file)
 
     if args.dry_run:
-        print(f"[DRY-RUN] Target PostgreSQL: {args.host}:{args.port}/{args.dbname} (sslmode={args.sslmode})")
+        print(
+            f"[DRY-RUN] Target PostgreSQL: {args.host}:{args.port}/{args.dbname} (sslmode={args.sslmode})"
+        )
         for spec in specs:
             print(
                 f"[DRY-RUN] Would verify role={spec.role_name} env={spec.password_env} "
@@ -195,7 +212,10 @@ def main(argv: list[str] | None = None) -> int:
     for spec in specs:
         role_pw = os.environ.get(spec.password_env, "")
         if not role_pw:
-            print(f"[FAIL] {spec.role_name}: missing required password environment variable {spec.password_env}", file=sys.stderr)
+            print(
+                f"[FAIL] {spec.role_name}: missing required password environment variable {spec.password_env}",
+                file=sys.stderr,
+            )
             failures += 1
             continue
 
@@ -203,7 +223,12 @@ def main(argv: list[str] | None = None) -> int:
             can_login, connlimit, rolconfig = query_role_metadata(args, spec, admin_password)
             authed_user = verify_tcp_login(args, spec, role_pw)
             search_ok = any(spec.expected_search_path in cfg for cfg in rolconfig)
-            if not can_login or connlimit != spec.expected_connlimit or not search_ok or authed_user != spec.role_name:
+            if (
+                not can_login
+                or connlimit != spec.expected_connlimit
+                or not search_ok
+                or authed_user != spec.role_name
+            ):
                 print(
                     f"[FAIL] {spec.role_name}: can_login={can_login} connlimit={connlimit} "
                     f"(expected {spec.expected_connlimit}) rolconfig={rolconfig} authed={authed_user}",
@@ -211,7 +236,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 failures += 1
             else:
-                print(f"[+] Verified {spec.role_name}: TCP SCRAM login + connlimit={connlimit} + {spec.expected_search_path}")
+                print(
+                    f"[+] Verified {spec.role_name}: TCP SCRAM login + connlimit={connlimit} + {spec.expected_search_path}"
+                )
         except Exception as exc:  # noqa: BLE001
             print(f"[FAIL] {spec.role_name}: {exc}", file=sys.stderr)
             failures += 1

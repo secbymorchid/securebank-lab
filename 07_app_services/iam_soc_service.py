@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only IAM lookup/user and SOC telemetry service client."""
+"""Read login and session records or the views available to the SOC role."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import Any
 
 try:
     import psycopg  # type: ignore
+    from psycopg.rows import dict_row
 except ImportError:  # pragma: no cover - optional dependency
     psycopg = None  # type: ignore
 
@@ -22,7 +23,6 @@ SOC_VIEWS: tuple[str, ...] = (
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """Parse CLI arguments."""
     parser = argparse.ArgumentParser(
         description=(
             "Execute least-privilege IAM lookup/user queries (svc_iam) or SOC "
@@ -36,18 +36,29 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Execution mode (default: soc-audit)",
     )
     parser.add_argument("--user-id", type=int, default=None, help="IAM user_id for app.current_user_id")
-    parser.add_argument("--actor-id", default=None, help="Pseudonymized actor UUID for app.current_actor_id")
+    parser.add_argument(
+        "--actor-id", default=None, help="Pseudonymized actor UUID for app.current_actor_id"
+    )
     parser.add_argument("--host", default=os.environ.get("PGHOST", "localhost"), help="PostgreSQL host")
-    parser.add_argument("--port", type=int, default=int(os.environ.get("PGPORT", "5432")), help="PostgreSQL port")
-    parser.add_argument("--dbname", default=os.environ.get("PGDATABASE", "securebank"), help="Target database")
-    parser.add_argument("--dry-run", action="store_true", help="Print planned SET LOCAL GUCs and views without connecting")
+    parser.add_argument(
+        "--port", type=int, default=int(os.environ.get("PGPORT", "5432")), help="PostgreSQL port"
+    )
+    parser.add_argument(
+        "--dbname", default=os.environ.get("PGDATABASE", "securebank"), help="Target database"
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print planned SET LOCAL GUCs and views without connecting",
+    )
     return parser.parse_args(argv)
 
 
 def build_execution_plan(args: argparse.Namespace) -> tuple[str, str, dict[str, str], list[str]]:
-    """Determine DB role, password env var, SET LOCAL GUCs, and target relations."""
+    """Use the same role, settings and targets for previews and live queries."""
     gucs: dict[str, str] = {}
     if args.mode == "iam-lookup":
+        # The login lookup runs before a user ID is available.
         gucs["app.auth_lookup"] = "true"
         return "svc_iam", "SB_PW_SVC_IAM", gucs, ["iam.app_user"]
 
@@ -62,7 +73,6 @@ def build_execution_plan(args: argparse.Namespace) -> tuple[str, str, dict[str, 
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Entrypoint."""
     args = parse_args(argv)
     db_role, pw_env, gucs, targets = build_execution_plan(args)
 
@@ -97,45 +107,42 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"[*] Executing {args.mode} query as {db_role}...", file=sys.stderr)
     try:
-        with psycopg.connect(
-            host=args.host,
-            port=args.port,
-            dbname=args.dbname,
-            user=db_role,
-            password=password,
-            sslmode=sslmode,
-        ) as conn:
-            with conn.cursor() as cur:
-                # Note: using SET LOCAL here so context GUCs are scoped to this transaction and never leak across pooled sessions
-                for guc_name, guc_val in gucs.items():
-                    cur.execute("SELECT set_config(%s, %s, true);", (guc_name, guc_val))
+        with (
+            psycopg.connect(
+                host=args.host,
+                port=args.port,
+                dbname=args.dbname,
+                user=db_role,
+                password=password,
+                sslmode=sslmode,
+            ) as conn,
+            conn.cursor(row_factory=dict_row) as cur,
+        ):
+            for guc_name, guc_val in gucs.items():
+                cur.execute("SELECT set_config(%s, %s, true);", (guc_name, guc_val))
 
-                if args.mode == "iam-lookup":
-                    cur.execute(
-                        "SELECT user_id, actor_id, mfa_enabled, is_locked, locked_until "
-                        "FROM iam.app_user LIMIT 25;"
-                    )
-                    cols = [desc.name for desc in cur.description] if cur.description else []
-                    output["iam.app_user"] = [dict(zip(cols, row)) for row in cur.fetchall()]
-                elif args.mode == "iam-user":
-                    cur.execute(
-                        "SELECT user_id, actor_id, mfa_enabled, failed_attempts, is_locked, last_login_at "
-                        "FROM iam.app_user LIMIT 25;"
-                    )
-                    cols = [desc.name for desc in cur.description] if cur.description else []
-                    output["iam.app_user"] = [dict(zip(cols, row)) for row in cur.fetchall()]
+            if args.mode == "iam-lookup":
+                cur.execute(
+                    "SELECT user_id, actor_id, mfa_enabled, is_locked, locked_until "
+                    "FROM iam.app_user LIMIT 25;"
+                )
+                output["iam.app_user"] = cur.fetchall()
+            elif args.mode == "iam-user":
+                cur.execute(
+                    "SELECT user_id, actor_id, mfa_enabled, failed_attempts, is_locked, last_login_at "
+                    "FROM iam.app_user LIMIT 25;"
+                )
+                output["iam.app_user"] = cur.fetchall()
 
-                    cur.execute(
-                        "SELECT session_id, user_id, ip_address, created_at, expires_at, is_revoked "
-                        "FROM iam.session LIMIT 25;"
-                    )
-                    s_cols = [desc.name for desc in cur.description] if cur.description else []
-                    output["iam.session"] = [dict(zip(s_cols, row)) for row in cur.fetchall()]
-                else:
-                    for view_name in SOC_VIEWS:
-                        cur.execute(f"SELECT * FROM {view_name} ORDER BY 1 DESC LIMIT 25;")
-                        cols = [desc.name for desc in cur.description] if cur.description else []
-                        output[view_name] = [dict(zip(cols, row)) for row in cur.fetchall()]
+                cur.execute(
+                    "SELECT session_id, user_id, ip_address, created_at, expires_at, is_revoked "
+                    "FROM iam.session LIMIT 25;"
+                )
+                output["iam.session"] = cur.fetchall()
+            else:
+                for view_name in SOC_VIEWS:
+                    cur.execute(f"SELECT * FROM {view_name} ORDER BY 1 DESC LIMIT 25;")
+                    output[view_name] = cur.fetchall()
     except Exception as exc:  # noqa: BLE001
         print(f"[ERROR] IAM/SOC query failed: {exc}", file=sys.stderr)
         return 1

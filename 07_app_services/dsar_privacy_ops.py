@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Moroccan Law 09-08 privacy operations: DSAR export, Art. 8 anonymization, and Art. 3 retention audit."""
+"""Exercise data access, anonymization and retention checks on lab records."""
 
 from __future__ import annotations
 
@@ -37,8 +37,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="retention-audit",
         help="Privacy operation mode (default: retention-audit)",
     )
-    parser.add_argument("--client-id", type=int, default=1, help="Target client_id for DSAR or anonymization")
-    parser.add_argument("--actor-id", default=None, help="Optional actor UUID for SET LOCAL app.current_actor_id")
+    parser.add_argument(
+        "--client-id", type=int, default=1, help="Target client_id for DSAR or anonymization"
+    )
+    parser.add_argument(
+        "--actor-id", default=None, help="Optional actor UUID for SET LOCAL app.current_actor_id"
+    )
     parser.add_argument(
         "--retention-days",
         type=int,
@@ -56,69 +60,85 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Roll back database mutations after verifying audit chain (for CI smoke runs)",
     )
     parser.add_argument("--host", default=os.environ.get("PGHOST", "localhost"), help="PostgreSQL host")
-    parser.add_argument("--port", type=int, default=int(os.environ.get("PGPORT", "5432")), help="PostgreSQL port")
-    parser.add_argument("--dbname", default=os.environ.get("PGDATABASE", "securebank"), help="Target database")
+    parser.add_argument(
+        "--port", type=int, default=int(os.environ.get("PGPORT", "5432")), help="PostgreSQL port"
+    )
+    parser.add_argument(
+        "--dbname", default=os.environ.get("PGDATABASE", "securebank"), help="Target database"
+    )
     parser.add_argument("--user", default=os.environ.get("PGUSER", "postgres"), help="Admin/DPO DB user")
-    parser.add_argument("--dry-run", action="store_true", help="Print planned privacy workflow without connecting")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Print planned privacy workflow without connecting"
+    )
     return parser.parse_args(argv)
 
 
+def _export_rows(cursor: Any) -> list[dict[str, Any]]:
+    """Keep the export column names while leaving the count queries tuple-based."""
+    columns = [column.name for column in cursor.description] if cursor.description else []
+    return [dict(zip(columns, row)) for row in cursor.fetchall()]
+
+
 def run_export_dsar(args: argparse.Namespace, sslmode: str) -> dict[str, Any]:
-    """Art. 7 DSAR export via svc_api under FORCE RLS plus cross-client denial proof."""
+    """Export the visible records and check both mismatched and empty client context."""
     api_pw = os.environ.get("SB_PW_SVC_API", "")
     if not api_pw:
         raise RuntimeError("Missing required environment variable: SB_PW_SVC_API")
 
-    print(f"[*] Exporting Law 09-08 Art. 7 DSAR dossier for client_id={args.client_id} as svc_api...", file=sys.stderr)
-    with psycopg.connect(
-        host=args.host,
-        port=args.port,
-        dbname=args.dbname,
-        user="svc_api",
-        password=api_pw,
-        sslmode=sslmode,
-    ) as db_conn:
-        with db_conn.cursor() as cursor:
-            # Note: using SET LOCAL here so tenant context never leaks across pooled sessions
-            cursor.execute("SELECT set_config('app.current_client_id', %s, true);", (str(args.client_id),))
-            if args.actor_id:
-                cursor.execute("SELECT set_config('app.current_actor_id', %s, true);", (args.actor_id,))
+    print(
+        f"[*] Exporting Law 09-08 Art. 7 DSAR dossier for client_id={args.client_id} as svc_api...",
+        file=sys.stderr,
+    )
+    with (
+        psycopg.connect(
+            host=args.host,
+            port=args.port,
+            dbname=args.dbname,
+            user="svc_api",
+            password=api_pw,
+            sslmode=sslmode,
+        ) as db_conn,
+        db_conn.cursor() as cursor,
+    ):
+        # Keep all export queries in the same client context.
+        cursor.execute("SELECT set_config('app.current_client_id', %s, true);", (str(args.client_id),))
+        if args.actor_id:
+            cursor.execute("SELECT set_config('app.current_actor_id', %s, true);", (args.actor_id,))
 
-            cursor.execute(
-                "SELECT client_id, actor_id, first_name, last_name, email, phone, is_active, created_at "
-                "FROM banking.client;"
-            )
-            c_cols = [d.name for d in cursor.description] if cursor.description else []
-            client_rows = [dict(zip(c_cols, r)) for r in cursor.fetchall()]
+        cursor.execute(
+            "SELECT client_id, actor_id, first_name, last_name, email, phone, is_active, created_at "
+            "FROM banking.client;"
+        )
+        client_rows = _export_rows(cursor)
 
-            cursor.execute(
-                "SELECT account_id, agency_id, product_id, account_number, balance, currency, account_type, status, created_at "
-                "FROM banking.account;"
-            )
-            a_cols = [d.name for d in cursor.description] if cursor.description else []
-            account_rows = [dict(zip(a_cols, r)) for r in cursor.fetchall()]
+        cursor.execute(
+            "SELECT account_id, agency_id, product_id, account_number, balance, currency, account_type, status, created_at "
+            "FROM banking.account;"
+        )
+        account_rows = _export_rows(cursor)
 
-            cursor.execute(
-                "SELECT kyc_id, document_type, verification_status, verified_at, expires_at, created_at "
-                "FROM banking.kyc_document;"
-            )
-            k_cols = [d.name for d in cursor.description] if cursor.description else []
-            kyc_rows = [dict(zip(k_cols, r)) for r in cursor.fetchall()]
+        cursor.execute(
+            "SELECT kyc_id, document_type, verification_status, verified_at, expires_at, created_at "
+            "FROM banking.kyc_document;"
+        )
+        kyc_rows = _export_rows(cursor)
 
-            # Prove FORCE RLS blocks any cross-client query within the scoped session
-            cursor.execute("SELECT count(*) FROM banking.client WHERE client_id <> %s;", (args.client_id,))
-            cross_client_rows = int(cursor.fetchone()[0])
+        # Check the scoped result before clearing the client ID for the second check.
+        cursor.execute("SELECT count(*) FROM banking.client WHERE client_id <> %s;", (args.client_id,))
+        cross_client_rows = int(cursor.fetchone()[0])
 
-            cursor.execute("SELECT set_config('app.current_client_id', '', true);")
-            cursor.execute("SELECT count(*) FROM banking.client;")
-            unset_guc_rows = int(cursor.fetchone()[0])
+        cursor.execute("SELECT set_config('app.current_client_id', '', true);")
+        cursor.execute("SELECT count(*) FROM banking.client;")
+        unset_guc_rows = int(cursor.fetchone()[0])
 
     if cross_client_rows != 0 or unset_guc_rows != 0:
         raise RuntimeError(
             f"RLS isolation check failed: cross_client_rows={cross_client_rows}, unset_guc_rows={unset_guc_rows}"
         )
 
-    print("[+] DSAR export verified: cross-client and unset-GUC queries returned 0 rows", file=sys.stderr)
+    print(
+        "[+] DSAR export verified: cross-client and unset-GUC queries returned 0 rows", file=sys.stderr
+    )
     return {
         "mode": "export-dsar",
         "law_09_08_article": "Art. 7 (Right of Access)",
@@ -135,7 +155,7 @@ def run_export_dsar(args: argparse.Namespace, sslmode: str) -> dict[str, Any]:
 
 
 def run_lock_or_anonymize(args: argparse.Namespace, sslmode: str) -> dict[str, Any]:
-    """Art. 8 erasure/anonymization + immediate HMAC audit-chain and PII-scrub check."""
+    """Update a lab client and verify the chain before committing or rolling back."""
     hmac_key = os.environ.get("SB_AUDIT_HMAC_KEY", "")
     if len(hmac_key.strip()) < 32:
         raise RuntimeError("Missing or <32-char SB_AUDIT_HMAC_KEY environment variable.")
@@ -161,7 +181,7 @@ def run_lock_or_anonymize(args: argparse.Namespace, sslmode: str) -> dict[str, A
     )
     with psycopg.connect(**conn_kwargs) as pg_conn:
         with pg_conn.cursor() as cur:
-            # Note: using SET LOCAL here so DEK/HMAC secrets stay scoped to this transaction
+            # The audit trigger needs the key before the first write.
             cur.execute("SELECT set_config('app.audit_hmac_key', %s, true);", (hmac_key,))
             if banking_dek.strip():
                 cur.execute("SELECT set_config('app.banking_dek', %s, true);", (banking_dek,))
@@ -243,6 +263,7 @@ def run_lock_or_anonymize(args: argparse.Namespace, sslmode: str) -> dict[str, A
 
             old_txt = (audit_row[2] or "").lower()
             new_txt = (audit_row[3] or "").lower()
+            # These markers only cover the synthetic client used by the lab.
             leaked = [m for m in EPHEMERAL_PII_MARKERS if m in old_txt or m in new_txt]
             if leaked:
                 raise RuntimeError(f"Raw PII leaked into audit.audit_log payload: {leaked}")
@@ -268,7 +289,7 @@ def run_lock_or_anonymize(args: argparse.Namespace, sslmode: str) -> dict[str, A
 
 
 def run_retention_audit(args: argparse.Namespace, sslmode: str) -> dict[str, Any]:
-    """Art. 3 limited-retention audit across operational, KYC, session, and archive tables."""
+    """Sample up to 100 IDs per category and count older audit entries separately."""
     if args.retention_days < 0:
         raise ValueError("--retention-days must be >= 0")
 
@@ -283,46 +304,51 @@ def run_retention_audit(args: argparse.Namespace, sslmode: str) -> dict[str, Any
     if admin_pw is not None:
         conn_kwargs["password"] = admin_pw
 
-    print(f"[*] Running Law 09-08 Art. 3 retention audit (threshold={args.retention_days}d)...", file=sys.stderr)
-    with psycopg.connect(**conn_kwargs) as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT (now() - make_interval(days => %s)) AT TIME ZONE 'UTC';", (args.retention_days,))
-            cutoff_ts = cur.fetchone()[0]
+    print(
+        f"[*] Running Law 09-08 Art. 3 retention audit (threshold={args.retention_days}d)...",
+        file=sys.stderr,
+    )
+    with psycopg.connect(**conn_kwargs) as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT (now() - make_interval(days => %s)) AT TIME ZONE 'UTC';", (args.retention_days,)
+        )
+        cutoff_ts = cur.fetchone()[0]
 
-            cur.execute(
-                "SELECT client_id FROM banking.client "
-                "WHERE is_active = FALSE AND created_at < now() - make_interval(days => %s) "
-                "ORDER BY client_id LIMIT 100;",
-                (args.retention_days,),
-            )
-            inactive_clients = [int(r[0]) for r in cur.fetchall()]
+        cur.execute(
+            "SELECT client_id FROM banking.client "
+            "WHERE is_active = FALSE AND created_at < now() - make_interval(days => %s) "
+            "ORDER BY client_id LIMIT 100;",
+            (args.retention_days,),
+        )
+        inactive_clients = [int(r[0]) for r in cur.fetchall()]
 
-            cur.execute(
-                "SELECT kyc_id FROM banking.kyc_document "
-                "WHERE (expires_at IS NOT NULL AND expires_at < now()) "
-                "   OR created_at < now() - make_interval(days => %s) "
-                "ORDER BY kyc_id LIMIT 100;",
-                (args.retention_days,),
-            )
-            expired_kyc = [int(r[0]) for r in cur.fetchall()]
+        cur.execute(
+            "SELECT kyc_id FROM banking.kyc_document "
+            "WHERE (expires_at IS NOT NULL AND expires_at < now()) "
+            "   OR created_at < now() - make_interval(days => %s) "
+            "ORDER BY kyc_id LIMIT 100;",
+            (args.retention_days,),
+        )
+        expired_kyc = [int(r[0]) for r in cur.fetchall()]
 
-            cur.execute(
-                "SELECT session_id FROM iam.session "
-                "WHERE (is_revoked = TRUE OR expires_at < now()) "
-                "  AND created_at < now() - make_interval(days => %s) "
-                "ORDER BY session_id LIMIT 100;",
-                (args.retention_days,),
-            )
-            stale_sessions = [int(r[0]) for r in cur.fetchall()]
+        cur.execute(
+            "SELECT session_id FROM iam.session "
+            "WHERE (is_revoked = TRUE OR expires_at < now()) "
+            "  AND created_at < now() - make_interval(days => %s) "
+            "ORDER BY session_id LIMIT 100;",
+            (args.retention_days,),
+        )
+        stale_sessions = [int(r[0]) for r in cur.fetchall()]
 
-            cur.execute(
-                "SELECT count(*) FROM audit.audit_log "
-                "WHERE created_at < now() - make_interval(days => %s);",
-                (args.retention_days,),
-            )
-            archive_audit_count = int(cur.fetchone()[0])
+        cur.execute(
+            "SELECT count(*) FROM audit.audit_log WHERE created_at < now() - make_interval(days => %s);",
+            (args.retention_days,),
+        )
+        archive_audit_count = int(cur.fetchone()[0])
 
-    total_candidates = len(inactive_clients) + len(expired_kyc) + len(stale_sessions) + archive_audit_count
+    total_candidates = (
+        len(inactive_clients) + len(expired_kyc) + len(stale_sessions) + archive_audit_count
+    )
     print(f"[+] Retention audit finished: {total_candidates} candidate record(s) found", file=sys.stderr)
     return {
         "mode": "retention-audit",
