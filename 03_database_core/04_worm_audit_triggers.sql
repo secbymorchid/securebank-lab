@@ -1,6 +1,5 @@
--- 04_worm_audit_triggers.sql - audit_log immutability guard + DML triggers
--- hashes start as 64 zeroes here; 07_hmac_audit_chain.sql replaces them in BEFORE INSERT
--- Fixed: early version blocked internal status transitions before we scoped the immutability trigger to audit_log
+-- Reject changes to existing audit rows while allowing updates to business records.
+-- The insert trigger in 07 replaces the placeholder hash before the row is stored.
 
 CREATE OR REPLACE FUNCTION audit.fn_prevent_audit_mutation()
 RETURNS TRIGGER
@@ -19,13 +18,13 @@ BEGIN
 END;
 $$;
 
-drop trigger if exists trg_audit_log_prevent_row_mutation on audit.audit_log;
+DROP TRIGGER IF EXISTS trg_audit_log_prevent_row_mutation ON audit.audit_log;
 CREATE TRIGGER trg_audit_log_prevent_row_mutation
     BEFORE UPDATE OR DELETE ON audit.audit_log
     FOR EACH ROW
     EXECUTE FUNCTION audit.fn_prevent_audit_mutation();
 
-drop trigger if exists trg_audit_log_prevent_truncate on audit.audit_log;
+DROP TRIGGER IF EXISTS trg_audit_log_prevent_truncate ON audit.audit_log;
 CREATE TRIGGER trg_audit_log_prevent_truncate
     BEFORE TRUNCATE ON audit.audit_log
     FOR EACH STATEMENT
@@ -45,7 +44,7 @@ REVOKE UPDATE, DELETE, TRUNCATE ON audit.audit_log FROM
     svc_audit;
 
 
--- strip PII and enc_* blobs before storing old/new row snapshots
+-- Redact the listed fields and enc_* values from both snapshots.
 CREATE OR REPLACE FUNCTION audit.fn_scrub_audit_jsonb(p_row JSONB)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -120,7 +119,7 @@ BEGIN
     v_old_scrubbed := audit.fn_scrub_audit_jsonb(v_old_raw);
     v_new_scrubbed := audit.fn_scrub_audit_jsonb(v_new_raw);
 
-    -- actor resolution order: app.current_actor_id -> row actor_id -> nil UUID
+    -- Prefer the caller over the actor on the row being changed.
     v_actor_id := NULL;
     v_actor_raw := NULLIF(btrim(current_setting('app.current_actor_id', true)), '');
     IF v_actor_raw IS NOT NULL THEN
@@ -198,9 +197,9 @@ BEGIN
 END;
 $$;
 
-revoke all on function audit.fn_prevent_audit_mutation() from PUBLIC;
-revoke all on function audit.fn_scrub_audit_jsonb(JSONB) from PUBLIC;
-revoke all on function audit.fn_log_dml_change() from PUBLIC;
+REVOKE ALL ON FUNCTION audit.fn_prevent_audit_mutation() FROM PUBLIC;
+REVOKE ALL ON FUNCTION audit.fn_scrub_audit_jsonb(JSONB) FROM PUBLIC;
+REVOKE ALL ON FUNCTION audit.fn_log_dml_change() FROM PUBLIC;
 
 
 -- audited tables (banking + iam)
@@ -234,17 +233,17 @@ CREATE TRIGGER trg_audit_beneficiary_dml
     AFTER INSERT OR UPDATE OR DELETE ON banking.beneficiary
     FOR EACH ROW EXECUTE FUNCTION audit.fn_log_dml_change('beneficiary_id');
 
-drop trigger if exists trg_audit_app_user_dml on iam.app_user;
-create trigger trg_audit_app_user_dml
-    after insert or update or delete on iam.app_user
-    for each row execute function audit.fn_log_dml_change('user_id');
+DROP TRIGGER IF EXISTS trg_audit_app_user_dml ON iam.app_user;
+CREATE TRIGGER trg_audit_app_user_dml
+    AFTER INSERT OR UPDATE OR DELETE ON iam.app_user
+    FOR EACH ROW EXECUTE FUNCTION audit.fn_log_dml_change('user_id');
 
-drop trigger if exists trg_audit_session_dml on iam.session;
-create trigger trg_audit_session_dml
-    after insert or update or delete on iam.session
-    for each row execute function audit.fn_log_dml_change('session_id');
+DROP TRIGGER IF EXISTS trg_audit_session_dml ON iam.session;
+CREATE TRIGGER trg_audit_session_dml
+    AFTER INSERT OR UPDATE OR DELETE ON iam.session
+    FOR EACH ROW EXECUTE FUNCTION audit.fn_log_dml_change('session_id');
 
--- composite PKs pass no column arg so target_id stays NULL
+-- Composite keys have no single value to put in target_id.
 DROP TRIGGER IF EXISTS trg_audit_role_user_dml ON iam.role_user;
 CREATE TRIGGER trg_audit_role_user_dml
     AFTER INSERT OR UPDATE OR DELETE ON iam.role_user

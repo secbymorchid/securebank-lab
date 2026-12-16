@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
-# =============================================================================
-# SecureBank Lab — End-to-End Hardening Orchestrator
-# =============================================================================
-# Target OS : Ubuntu Server 22.04 / 24.04 LTS + PostgreSQL 15+
-# Usage     : ./05_ops_automation/orchestrate.sh [--stage db|host|all] [--dry-run] [--help]
-#
-# Security Guarantees:
-#   - Zero hardcoded passwords, DEKs, HMAC keys, or private keys.
-#   - Live runs log execution status to `05_ops_automation/logs/` without printing
-#     secret environment variables.
-#   - Fails fast (`set -euo pipefail`) on any non-zero stage exit code.
-# =============================================================================
+# Run the database and host stages separately or in order.
+# Use --dry-run to inspect the plan before changing the lab machine.
 
 set -euo pipefail
 IFS=$'\n\t'

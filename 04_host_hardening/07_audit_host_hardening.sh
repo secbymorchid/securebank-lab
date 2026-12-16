@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
-# =============================================================================
-# SecureBank Lab — Read-Only Linux Hardening Auditor
-# =============================================================================
-# Target OS : Ubuntu Server 22.04 / 24.04 LTS
-# Usage     : sudo ./07_audit_host_hardening.sh [--dry-run] [--help]
-#
-# Compliance & GRC Mapping:
-#   - ISO/IEC 27001:2022 : A.8.29     (Security testing in dev & acceptance)
-#                          Clause 9.1 (Monitoring, measurement & evaluation)
-#   - PCI-DSS v4.0       : Req. 2.2   (Verify secure system configurations)
-#                          Req. 11    (Regularly test security systems)
-#   - RGPD (EU 2016/679) : Art. 32(1)(d) (Evaluate effectiveness of controls)
-#   - Moroccan Law 09-08 : Art. 23    (Verify security & confidentiality)
-# =============================================================================
+# Inspect the ten Ubuntu controls without applying the hardening scripts.
+# C05 and C06 can report file-based checks in a container.
 
 set -euo pipefail
 IFS=$'\n\t'

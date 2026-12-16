@@ -1,25 +1,6 @@
 #!/usr/bin/env bash
-# =============================================================================
-# SecureBank Lab — Permissions, Cron & PostgreSQL Host Hardening
-# =============================================================================
-# Target OS : Ubuntu Server 22.04 / 24.04 LTS
-# Usage     : sudo ./06_perms_cron_pg.sh [--dry-run] [--help]
-#
-# Compliance & GRC Mapping:
-#   - ISO/IEC 27001:2022 : A.8.9  (Configuration management)
-#                          A.8.24 (Use of cryptography — TLSv1.3 & SCRAM-SHA-256)
-#   - PCI-DSS v4.0       : Req. 2.2 (Secure system configurations)
-#                          Req. 3.5 (Protect stored account/DEK data — no DEKs in logs)
-#                          Req. 4.2 (Strong cryptography during transmission)
-#   - RGPD (EU 2016/679) : Art. 32  (Security of processing)
-#   - Moroccan Law 09-08 : Art. 23  (Security & confidentiality of personal data)
-#
-# Parameterized Subnet & PostgreSQL Variables (override via env; zero prod IPs):
-#   APP_SUBNET_CIDR  (default: 10.10.20.0/24)
-#   SOC_CIDR         (default: 10.10.50.0/24)
-#   SIEM_CIDR        (default: 10.10.40.10/32)
-#   PG_VERSION       (default: 15)
-# =============================================================================
+# Set file and cron permissions and configure PostgreSQL on the lab host.
+# Check the cluster version and client network ranges before applying changes.
 
 set -euo pipefail
 IFS=$'\n\t'
@@ -193,8 +174,7 @@ ssl = on
 ssl_min_protocol_version = 'TLSv1.3'
 password_encryption = 'scram-sha-256'
 
-# Critical: keep log_statement at 'ddl' (never 'all') so SET LOCAL app.banking_dek /
-# app.iam_dek / app.audit_hmac_key never land in /var/log/postgresql in plaintext.
+# Restrict statement logging here. Review error and client logs separately.
 log_statement = 'ddl'
 log_connections = on
 log_disconnections = on
@@ -205,7 +185,7 @@ EOF
     TMP_FILES+=("${tmp_pghba}")
     cat <<EOF > "${tmp_pghba}"
 # Managed by SecureBank Lab (04_host_hardening/06_perms_cron_pg.sh)
-# Strict hostssl + scram-sha-256 policy — ZERO trust, md5, or password entries.
+# Require TLS and SCRAM for the service connections below.
 
 # Local superuser maintenance via Unix socket peer authentication
 local   all             postgres                                peer

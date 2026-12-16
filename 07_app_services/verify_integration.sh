@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
-# =============================================================================
-# SecureBank Lab — App Services Integration Verification Suite
-# =============================================================================
-# Usage : ./07_app_services/verify_integration.sh [--dry-run] [--help]
-#
-# Compliance & GRC Mapping:
-#   - ISO/IEC 27001:2022 : A.8.29 (Security testing in development & acceptance)
-#   - PCI-DSS v4.0       : Req. 6.3 / Req. 11 (Automated security verification)
-#   - RGPD (EU 2016/679) : Art. 32(1)(d) (Regular testing of technical controls)
-#   - Moroccan Law 09-08 : Art. 23 (Verification of security & confidentiality)
-# =============================================================================
+# Check the Python clients with --help and --dry-run.
+# The live PostgreSQL job exercises the database queries.
 
 set -euo pipefail
 IFS=$'\n\t'

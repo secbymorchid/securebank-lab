@@ -1,22 +1,6 @@
 #!/usr/bin/env bash
-# =============================================================================
-# SecureBank Lab — Non-Secret Compliance Evidence Collector
-# =============================================================================
-# Target OS : Ubuntu Server 22.04 / 24.04 LTS (also compatible with Git Bash)
-# Usage     : ./06_grc_compliance/collect_audit_evidence.sh [--out-dir PATH] [--dry-run] [--help]
-#
-# Compliance & GRC Mapping:
-#   - ISO/IEC 27001:2022 : A.5.28     (Collection of evidence)
-#                          Clause 9.1 (Monitoring, measurement & audit evidence)
-#   - PCI-DSS v4.0       : Req. 10.3 / Req. 12.10 (Tamper-evident audit evidence)
-#   - RGPD (EU 2016/679) : Art. 30 / Art. 32(1)(d) (Accountability & testing)
-#   - Moroccan Law 09-08 : Art. 23    (Compliance verification evidence)
-#
-# Security Guarantees:
-#   - NEVER reads, captures, or echoes environment variables containing keys,
-#     passwords, tokens, or `.env` files.
-#   - Excludes `.git`, `logs`, `evidence`, `backups`, and `__pycache__`.
-# =============================================================================
+# Write a file inventory, SHA-256 checksums and Git metadata for a review.
+# This describes the source tree. It does not record an operating audit.
 
 set -euo pipefail
 IFS=$'\n\t'

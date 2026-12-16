@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
-# =============================================================================
-# SecureBank Lab — Backup, Scratch-Restore & Drill Verifier
-# =============================================================================
-# Target OS : Ubuntu Server 22.04 / 24.04 LTS + PostgreSQL 15+
-# Usage     : ./05_ops_automation/backup_restore_drill.sh [--backup-dir DIR] [--dbname NAME] [--dry-run] [--help]
-#
-# Compliance & GRC Mapping:
-#   - ISO/IEC 27001:2022 : A.8.13 (Information backup)
-#                          A.8.29 (Security testing in development & acceptance)
-#   - PCI-DSS v4.0       : Req. 12.9 (Backup / recovery operational readiness)
-#   - Moroccan Law 09-08 : Art. 23   (Security & integrity of personal data)
-# =============================================================================
+# Restore a dump into a temporary database, then run the SQL suite on the source.
+# Use a dedicated directory. Pruning considers every .dump file there.
 
 set -euo pipefail
 IFS=$'\n\t'
@@ -166,8 +156,8 @@ main() {
     mkdir -p "${BACKUP_DIR}"
     chmod 0750 "${BACKUP_DIR}"
 
-    # Note: pg_dump client major version must match target server (15.x) so it
-    # doesn't emit v17-only SET statements (see scratchpad/pg15_ci_restore_notes.txt).
+    # CI pins the v15 client after a v17 dump failed to restore on v15.
+    # See scratchpad/pg15_ci_restore_notes.txt.
     log "Creating custom-format snapshot: ${dump_file}"
     pg_dump -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -Fc -f "${dump_file}" "${DBNAME}"
     chmod 0640 "${dump_file}"

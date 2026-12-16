@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
-# =============================================================================
-# SecureBank Lab — OpenSSH Cryptographic & Access Hardening
-# =============================================================================
-# Target OS : Ubuntu Server 22.04 / 24.04 LTS
-# Usage     : sudo ./02_harden_ssh.sh [--dry-run] [--force] [--help]
-#
-# Compliance & GRC Mapping:
-#   - ISO/IEC 27001:2022 : A.8.20 (Networks security)
-#                          A.8.24 (Use of cryptography — strong SSH ciphers/KEX)
-#   - PCI-DSS v4.0       : Req. 2.2 (Secure system configurations)
-#                          Req. 8.3 (Strong authentication — pubkey only)
-#   - RGPD (EU 2016/679) : Art. 32  (Security of processing)
-#   - Moroccan Law 09-08 : Art. 23  (Security & confidentiality of personal data)
-#
-# Security Guarantees:
-#   - Zero hardcoded private/public keys or passwords.
-#   - Pre-flight lockout guard verifies at least one member of `sb_ssh_users`
-#     has a non-empty `authorized_keys` file before disabling passwords.
-#   - Validates syntax with `sshd -t` prior to reloading the SSH daemon.
-# =============================================================================
+# Check for an authorized key before switching SSH to key-based login.
+# The --force option skips that check. Keep a recovery console open.
 
 set -euo pipefail
 IFS=$'\n\t'

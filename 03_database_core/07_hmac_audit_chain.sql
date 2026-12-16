@@ -1,6 +1,5 @@
--- 07_hmac_audit_chain.sql - hmac-sha256 chaining + checkpoint anchors for audit_log
--- requires SET LOCAL app.audit_hmac_key (>= 32 chars) on any audited write
--- NOTE: advisory lock 772819401234567890 serializes audit inserts so chain_seq stays linear
+-- Writers and checkpoints share a transaction lock so they agree on the last entry.
+-- The caller supplies app.audit_hmac_key for each transaction that writes audit data.
 
 ALTER TABLE audit.audit_log ADD COLUMN IF NOT EXISTS chain_seq BIGINT;
 
@@ -52,12 +51,12 @@ CREATE TABLE IF NOT EXISTS audit.audit_checkpoint (
     CONSTRAINT ck_audit_checkpoint_row_count_positive CHECK (row_count > 0)
 );
 
-drop trigger if exists trg_audit_checkpoint_prevent_row_mutation on audit.audit_checkpoint;
+DROP TRIGGER IF EXISTS trg_audit_checkpoint_prevent_row_mutation ON audit.audit_checkpoint;
 CREATE TRIGGER trg_audit_checkpoint_prevent_row_mutation
     BEFORE UPDATE OR DELETE ON audit.audit_checkpoint
     FOR EACH ROW EXECUTE FUNCTION audit.fn_prevent_audit_mutation();
 
-drop trigger if exists trg_audit_checkpoint_prevent_truncate on audit.audit_checkpoint;
+DROP TRIGGER IF EXISTS trg_audit_checkpoint_prevent_truncate ON audit.audit_checkpoint;
 CREATE TRIGGER trg_audit_checkpoint_prevent_truncate
     BEFORE TRUNCATE ON audit.audit_checkpoint
     FOR EACH STATEMENT EXECUTE FUNCTION audit.fn_prevent_audit_mutation();
@@ -94,7 +93,7 @@ DECLARE
     v_utc_ts   TEXT;
     v_payload  TEXT;
 BEGIN
-    -- normalize to UTC so session TimeZone differences don't break verify
+    -- Writers and verifiers can have different session time zones.
     v_utc_ts := to_char(p_created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"');
 
     v_payload := jsonb_build_array(
@@ -139,7 +138,7 @@ BEGIN
             USING ERRCODE = '22023';
     END IF;
 
-    -- Note: transaction-level advisory lock prevents two concurrent API calls from grabbing the same prev_hash
+    -- Take the lock before reading the tip. Two writers can otherwise pick the same position.
     PERFORM pg_advisory_xact_lock(772819401234567890);
 
     NEW.created_at := COALESCE(NEW.created_at, now());
@@ -208,7 +207,7 @@ BEGIN
 
     v_expected_prev := repeat('0', 64);
 
-    -- TODO: batch checkpoint verification in chunks of 50k rows once audit_log grows in prod; single-pass works for now
+    -- Verification scans the chain in order and compares stored checkpoints.
     FOR v_row IN
         SELECT *
         FROM audit.audit_log
@@ -407,6 +406,6 @@ REVOKE ALL ON FUNCTION audit.fn_create_audit_checkpoint(TEXT) FROM
     role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer,
     svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
 
--- only soc_readonly reads checkpoints and runs verify; creating checkpoints stays dba/cron-only
-grant select on table audit.audit_checkpoint to role_soc_readonly;
-grant execute on function audit.fn_verify_audit_chain() to role_soc_readonly;
+-- The SOC role can verify existing entries. It cannot create checkpoints.
+GRANT SELECT ON TABLE audit.audit_checkpoint TO role_soc_readonly;
+GRANT EXECUTE ON FUNCTION audit.fn_verify_audit_chain() TO role_soc_readonly;

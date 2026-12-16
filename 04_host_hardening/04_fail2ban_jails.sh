@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# =============================================================================
-# SecureBank Lab — Fail2Ban Intrusion Prevention
-# =============================================================================
-# Target OS : Ubuntu Server 22.04 / 24.04 LTS
-# Usage     : sudo ./04_fail2ban_jails.sh [--dry-run] [--help]
-#
-# Compliance & GRC Mapping:
-#   - ISO/IEC 27001:2022 : A.8.16 (Monitoring activities — brute-force blocking)
-#   - PCI-DSS v4.0       : Req. 8.3.4 (Lockout / invalid authentication control)
-#                          Req. 11.5  (Detect and respond to network intrusions)
-#   - RGPD (EU 2016/679) : Art. 32    (Security of processing)
-#   - Moroccan Law 09-08 : Art. 23    (Security & confidentiality of personal data)
-# =============================================================================
+# Install the SSH and PostgreSQL jails and check the Fail2Ban configuration.
 
 set -euo pipefail
 IFS=$'\n\t'

@@ -1,11 +1,11 @@
--- 01_core_tables.sql - core schemas + tables for securebank (PG 15+)
--- banking / iam / audit schemas (nothing in public)
+-- The schema separates customer records, login identities and audit history.
+-- Run via 00_deploy_all.sql to install the grants and policies too.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
-create schema if not exists banking;
-create schema if not exists iam;
-create schema if not exists audit;
+CREATE SCHEMA IF NOT EXISTS banking;
+CREATE SCHEMA IF NOT EXISTS iam;
+CREATE SCHEMA IF NOT EXISTS audit;
 
 CREATE TABLE IF NOT EXISTS banking.agency (
     agency_id    BIGINT GENERATED ALWAYS AS IDENTITY,
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS banking.employee (
         REFERENCES banking.agency (agency_id) ON DELETE RESTRICT
 );
 
-create table if not exists banking.product (
+CREATE TABLE IF NOT EXISTS banking.product (
     product_id BIGINT GENERATED ALWAYS AS IDENTITY,
     product_name VARCHAR(100) NOT NULL,
     product_type VARCHAR(50) NOT NULL,
@@ -50,7 +50,7 @@ create table if not exists banking.product (
         check (interest_rate >= 0.00 and interest_rate <= 100.00)
 );
 
--- actor_id is what audit_log stores instead of raw PII
+-- The audit trigger can use actor_id to link changes to a client.
 CREATE TABLE IF NOT EXISTS banking.client (
     client_id       BIGINT GENERATED ALWAYS AS IDENTITY,
     actor_id        UUID NOT NULL DEFAULT gen_random_uuid(),
@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS banking.account (
     CONSTRAINT ck_account_status CHECK (status IN ('ACTIVE', 'FROZEN', 'CLOSED'))
 );
 
-create table if not exists banking.beneficiary (
+CREATE TABLE IF NOT EXISTS banking.beneficiary (
     beneficiary_id BIGINT GENERATED ALWAYS AS IDENTITY,
     client_id BIGINT NOT NULL,
     enc_iban BYTEA NOT NULL,
@@ -128,7 +128,7 @@ CREATE TABLE IF NOT EXISTS banking.transaction (
     CONSTRAINT ck_transaction_status CHECK (status IN ('PENDING', 'COMPLETED', 'FAILED', 'REVERSED'))
 );
 
--- no cvv column here on purpose -- never store CVV/CVC2 post-auth
+-- The branch view needs the last four digits. The schema omits CVV.
 CREATE TABLE IF NOT EXISTS banking.card (
     card_id         BIGINT GENERATED ALWAYS AS IDENTITY,
     account_id      BIGINT NOT NULL,
@@ -146,7 +146,7 @@ CREATE TABLE IF NOT EXISTS banking.card (
     CONSTRAINT ck_card_type CHECK (card_type IN ('VISA', 'MASTERCARD', 'DEBIT', 'GOLD', 'PLATINUM'))
 );
 
-create table if not exists banking.kyc_document (
+CREATE TABLE IF NOT EXISTS banking.kyc_document (
     kyc_id BIGINT GENERATED ALWAYS AS IDENTITY,
     client_id BIGINT NOT NULL,
     document_type VARCHAR(50) NOT NULL,
@@ -167,7 +167,6 @@ create table if not exists banking.kyc_document (
         CHECK (expires_at IS NULL OR verified_at IS NULL OR expires_at > verified_at)
 );
 
--- named app_user because "user" is reserved in PG
 CREATE TABLE IF NOT EXISTS iam.app_user (
     user_id           BIGINT GENERATED ALWAYS AS IDENTITY,
     actor_id          UUID NOT NULL DEFAULT gen_random_uuid(),
@@ -194,13 +193,13 @@ CREATE TABLE IF NOT EXISTS iam.app_user (
         FOREIGN KEY (client_id) REFERENCES banking.client (client_id) ON DELETE RESTRICT,
     CONSTRAINT fk_app_user_employee
         FOREIGN KEY (employee_id) REFERENCES banking.employee (employee_id) ON DELETE RESTRICT,
-    -- login can belong to a client or an employee, never both
+    -- Each login belongs to one client or one employee.
     CONSTRAINT ck_app_user_single_principal
         CHECK (NOT (client_id IS NOT NULL AND employee_id IS NOT NULL)),
     CONSTRAINT ck_app_user_failed_attempts_non_negative CHECK (failed_attempts >= 0)
 );
 
-create table if not exists iam.role (
+CREATE TABLE IF NOT EXISTS iam.role (
     role_id BIGINT GENERATED ALWAYS AS IDENTITY,
     role_name VARCHAR(50) NOT NULL,
     description VARCHAR(255),
@@ -261,7 +260,8 @@ CREATE TABLE IF NOT EXISTS iam.session (
     CONSTRAINT ck_session_expiry_after_creation CHECK (expires_at > created_at)
 );
 
--- patch older dev dbs where fk_session_app_user still had ON DELETE CASCADE
+-- Older installs cascaded user deletion to sessions. CREATE TABLE IF NOT EXISTS
+-- leaves that constraint in place, so update it explicitly.
 DO $$
 BEGIN
     IF EXISTS (
@@ -279,7 +279,7 @@ BEGIN
     END IF;
 END $$;
 
--- hashes start as 64 zeroes in 04; 07_hmac_audit_chain.sql replaces them on insert
+-- The insert trigger in 07 replaces the placeholder hash.
 CREATE TABLE IF NOT EXISTS audit.audit_log (
     log_id        BIGINT GENERATED ALWAYS AS IDENTITY,
     actor_id      UUID NOT NULL,
@@ -317,9 +317,8 @@ CREATE TABLE IF NOT EXISTS audit.incident (
     CONSTRAINT ck_incident_resolution_window CHECK (resolved_at IS NULL OR resolved_at >= detected_at)
 );
 
--- indexes
-create index if not exists idx_account_client_id on banking.account (client_id);
-create index if not exists idx_account_agency_id on banking.account (agency_id);
+CREATE INDEX IF NOT EXISTS idx_account_client_id ON banking.account (client_id);
+CREATE INDEX IF NOT EXISTS idx_account_agency_id ON banking.account (agency_id);
 CREATE INDEX IF NOT EXISTS idx_transaction_account_created ON banking.transaction (account_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_transaction_beneficiary_id ON banking.transaction (beneficiary_id);
 CREATE INDEX IF NOT EXISTS idx_card_account_id ON banking.card (account_id);
@@ -332,6 +331,6 @@ CREATE INDEX IF NOT EXISTS idx_session_user_id_active
 CREATE INDEX IF NOT EXISTS idx_app_user_locked
     ON iam.app_user (is_locked, locked_until) WHERE is_locked = TRUE;
 
-create index if not exists idx_audit_log_created_at on audit.audit_log (created_at DESC);
-create index if not exists idx_audit_log_actor_id on audit.audit_log (actor_id);
+CREATE INDEX IF NOT EXISTS idx_audit_log_created_at ON audit.audit_log (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_log_actor_id ON audit.audit_log (actor_id);
 CREATE INDEX IF NOT EXISTS idx_incident_status_severity ON audit.incident (status, severity);

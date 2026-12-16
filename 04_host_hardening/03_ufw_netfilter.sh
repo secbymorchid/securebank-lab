@@ -1,28 +1,6 @@
 #!/usr/bin/env bash
-# =============================================================================
-# SecureBank Lab — UFW Default-Deny Firewall & Net Sysctl
-# =============================================================================
-# Target OS : Ubuntu Server 22.04 / 24.04 LTS
-# Usage     : sudo ./03_ufw_netfilter.sh [--dry-run] [--help]
-#
-# Compliance & GRC Mapping:
-#   - ISO/IEC 27001:2022 : A.8.20 (Networks security)
-#                          A.8.22 (Segregation of networks)
-#   - PCI-DSS v4.0       : Req. 1.2 (Network security controls configured)
-#                          Req. 1.3 (Network access to CDE restricted)
-#   - RGPD (EU 2016/679) : Art. 32  (Security of processing)
-#   - Moroccan Law 09-08 : Art. 23  (Security & confidentiality of personal data)
-#
-# Parameterized Network Variables (override via environment; zero prod IPs):
-#   BASTION_CIDR     (default: 10.10.10.0/28)
-#   APP_SUBNET_CIDR  (default: 10.10.20.0/24)
-#   VAULT_CIDR       (default: 10.10.30.10/32)
-#   VAULT_PORT       (default: 8200)
-#   SIEM_CIDR        (default: 10.10.40.10/32)
-#   SIEM_TLS_PORT    (default: 6514)
-#   SSH_PORT         (default: 22)
-#   PG_PORT          (default: 5432)
-# =============================================================================
+# Apply the lab firewall rules and kernel settings on a disposable VM.
+# Review the bastion and application subnets before changing network access.
 
 set -euo pipefail
 IFS=$'\n\t'

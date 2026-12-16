@@ -1,8 +1,7 @@
--- 02_roles_rbac.sql - roles and grants for securebank (PG 15+)
--- run as postgres after 01_core_tables.sql
--- NOTE: re-running this wipes function/view grants from 05, 06, 07 -- re-apply those right after
+-- Rebuild the service grants in the securebank lab database.
+-- Reapply scripts 05 through 07 after this reset for their function and view grants.
+-- CI supplies login passwords separately.
 
--- passwords are set outside git (vault in prod, psql -v in CI)
 DO $$
 DECLARE
     v_role TEXT;
@@ -23,7 +22,7 @@ DECLARE
 BEGIN
     FOREACH v_role IN ARRAY v_group_roles LOOP
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role) THEN
-            -- CREATE sets NOINHERIT then ALTER flips it to INHERIT; kept as-is for existing pg_roles state
+            -- Apply the same final attributes to new and existing groups below.
             EXECUTE format(
                 'CREATE ROLE %I NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1',
                 v_role
@@ -49,48 +48,48 @@ BEGIN
     END LOOP;
 END $$;
 
--- cap pools per service so one noisy app doesn't exhaust max_connections
+-- Budget separate connection limits for each service.
 ALTER ROLE svc_api    CONNECTION LIMIT 50;
 ALTER ROLE svc_iam    CONNECTION LIMIT 30;
 ALTER ROLE svc_branch CONNECTION LIMIT 25;
 ALTER ROLE svc_soc    CONNECTION LIMIT 10;
 ALTER ROLE svc_audit  CONNECTION LIMIT 15;
 
-alter role svc_api    set search_path = banking, pg_temp;
-alter role svc_iam    set search_path = iam, pg_temp;
-alter role svc_branch set search_path = banking, pg_temp;
-alter role svc_soc    set search_path = audit, pg_temp;
-alter role svc_audit  set search_path = audit, pg_temp;
+ALTER ROLE svc_api    SET search_path = banking, pg_temp;
+ALTER ROLE svc_iam    SET search_path = iam, pg_temp;
+ALTER ROLE svc_branch SET search_path = banking, pg_temp;
+ALTER ROLE svc_soc    SET search_path = audit, pg_temp;
+ALTER ROLE svc_audit  SET search_path = audit, pg_temp;
 
--- clear any stray memberships before re-binding 1:1
+-- Reapplying this script must also remove obsolete service memberships.
 REVOKE role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer
     FROM svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
 
-grant role_app_api      to svc_api;
-grant role_iam_auth     to svc_iam;
-grant role_branch_staff to svc_branch;
-grant role_soc_readonly to svc_soc;
-grant role_audit_writer to svc_audit;
+GRANT role_app_api      TO svc_api;
+GRANT role_iam_auth     TO svc_iam;
+GRANT role_branch_staff TO svc_branch;
+GRANT role_soc_readonly TO svc_soc;
+GRANT role_audit_writer TO svc_audit;
 
--- revoke default grants; PG leaves too much open to PUBLIC
+-- Start from explicit grants for each service.
 REVOKE ALL ON DATABASE securebank FROM PUBLIC;
 REVOKE ALL ON SCHEMA public  FROM PUBLIC;
 REVOKE ALL ON SCHEMA banking FROM PUBLIC;
 REVOKE ALL ON SCHEMA iam     FROM PUBLIC;
 REVOKE ALL ON SCHEMA audit   FROM PUBLIC;
 
-revoke all on all tables    in schema public, banking, iam, audit from PUBLIC;
-revoke all on all sequences in schema public, banking, iam, audit from PUBLIC;
-revoke all on all functions in schema public, banking, iam, audit from PUBLIC;
+REVOKE ALL ON ALL TABLES    IN SCHEMA public, banking, iam, audit FROM PUBLIC;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public, banking, iam, audit FROM PUBLIC;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public, banking, iam, audit FROM PUBLIC;
 
--- wipe and rebuild role grants on re-runs
+-- Reset previous grants before rebuilding the role permissions.
 REVOKE ALL ON DATABASE securebank FROM role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer, svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
 REVOKE ALL ON SCHEMA banking, iam, audit FROM role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer, svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
 REVOKE ALL ON ALL TABLES IN SCHEMA banking, iam, audit FROM role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer, svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA banking, iam, audit FROM role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer, svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA banking, iam, audit FROM role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer, svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
 
--- lock down anything postgres creates later in these schemas
+-- Default privileges apply only to objects created by the named owner.
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA banking REVOKE ALL ON TABLES FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA banking REVOKE ALL ON SEQUENCES FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA banking REVOKE ALL ON FUNCTIONS FROM PUBLIC;
@@ -104,9 +103,9 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA audit REVOKE ALL ON SEQUENC
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA audit REVOKE ALL ON FUNCTIONS FROM PUBLIC;
 
 
--- api user can't touch iam or audit, and no DELETE on anything
-grant connect on database securebank to role_app_api;
-grant usage on schema banking to role_app_api;
+-- The API can change selected banking records without a DELETE grant.
+GRANT CONNECT ON DATABASE securebank TO role_app_api;
+GRANT USAGE ON SCHEMA banking TO role_app_api;
 
 GRANT SELECT, INSERT, UPDATE ON
     banking.client,
@@ -119,7 +118,7 @@ TO role_app_api;
 
 GRANT SELECT ON banking.agency, banking.product TO role_app_api;
 
--- skips enc_salary
+-- List the permitted employee fields so salary stays out of scope.
 GRANT SELECT (
     employee_id,
     agency_id,
@@ -140,7 +139,7 @@ GRANT USAGE, SELECT ON SEQUENCE
 TO role_app_api;
 
 
--- iam service stays in iam
+-- The login service checks credentials without reading banking records.
 GRANT CONNECT ON DATABASE securebank TO role_iam_auth;
 GRANT USAGE ON SCHEMA iam TO role_iam_auth;
 
@@ -159,7 +158,7 @@ TO role_iam_auth;
 GRANT USAGE, SELECT ON SEQUENCE iam.app_user_user_id_seq, iam.session_session_id_seq TO role_iam_auth;
 
 
--- branch staff: no card table, no enc_* columns, only contact + KYC updates
+-- Script 06 adds the card columns needed by the masked branch view.
 GRANT CONNECT ON DATABASE securebank TO role_branch_staff;
 GRANT USAGE ON SCHEMA banking TO role_branch_staff;
 
@@ -177,7 +176,7 @@ GRANT SELECT (client_id, actor_id, first_name, last_name, email, phone, is_activ
     ON banking.client TO role_branch_staff;
 GRANT UPDATE (email, phone, is_active) ON banking.client TO role_branch_staff;
 
--- needed for the KYC screen
+-- Staff can update the verification result without reading enc_file_path.
 GRANT SELECT (
     kyc_id,
     client_id,
@@ -190,11 +189,11 @@ GRANT SELECT (
 GRANT UPDATE (verification_status, verified_at, expires_at) ON banking.kyc_document TO role_branch_staff;
 
 
--- soc analysts: read-only on audit; 06_masked_views.sql adds the masked views later
+-- Script 06 grants access to the SOC views.
 GRANT CONNECT ON DATABASE securebank TO role_soc_readonly;
 GRANT USAGE ON SCHEMA audit TO role_soc_readonly;
 
--- keeps this runnable if audit tables aren't up yet
+-- Skip tables that have yet to be installed.
 DO $$
 BEGIN
     IF to_regclass('audit.audit_log') IS NOT NULL THEN
@@ -206,9 +205,9 @@ BEGIN
 END $$;
 
 
--- audit log is insert-only; TODO: split when we partition audit_log
-grant connect on database securebank to role_audit_writer;
-grant usage on schema audit to role_audit_writer;
+-- The writer can append entries. A separate role reads them.
+GRANT CONNECT ON DATABASE securebank TO role_audit_writer;
+GRANT USAGE ON SCHEMA audit TO role_audit_writer;
 
 DO $$
 BEGIN
@@ -222,7 +221,7 @@ BEGIN
     END IF;
 END $$;
 
--- extra check against TRUNCATE even if someone messes with table grants later
+-- Revoke TRUNCATE separately from row-level write privileges.
 DO $$
 BEGIN
     IF to_regclass('audit.audit_log') IS NOT NULL THEN

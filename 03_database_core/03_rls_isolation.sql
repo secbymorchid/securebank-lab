@@ -1,6 +1,6 @@
--- 03_rls_isolation.sql - row-level security for banking.* and iam.*
--- app/iam pools MUST use SET LOCAL (never SET) so pgbouncer doesn't leak tenant state across txns
--- note: regex guards on current_setting() look ugly, see scratchpad/debug_rls_policy.sql for why (empty/bad GUCs threw 22P02)
+-- Keep branch and client context local to each transaction on pooled connections.
+-- Guard the casts because a reset setting can be an empty string. See
+-- scratchpad/debug_rls_policy.sql and the malformed ID cases in T26.
 
 ALTER TABLE banking.client       ENABLE ROW LEVEL SECURITY;
 ALTER TABLE banking.client       FORCE  ROW LEVEL SECURITY;
@@ -10,10 +10,10 @@ ALTER TABLE banking.beneficiary  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE banking.beneficiary  FORCE  ROW LEVEL SECURITY;
 ALTER TABLE banking.transaction  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE banking.transaction  FORCE  ROW LEVEL SECURITY;
-alter table banking.card         enable row level security;
-alter table banking.card         force  row level security;
-alter table banking.kyc_document enable row level security;
-alter table banking.kyc_document force  row level security;
+ALTER TABLE banking.card         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE banking.card         FORCE  ROW LEVEL SECURITY;
+ALTER TABLE banking.kyc_document ENABLE ROW LEVEL SECURITY;
+ALTER TABLE banking.kyc_document FORCE  ROW LEVEL SECURITY;
 ALTER TABLE banking.employee     ENABLE ROW LEVEL SECURITY;
 ALTER TABLE banking.employee     FORCE  ROW LEVEL SECURITY;
 
@@ -25,7 +25,7 @@ ALTER TABLE iam.role_user        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE iam.role_user        FORCE  ROW LEVEL SECURITY;
 
 
-drop policy if exists rls_client_app_api on banking.client;
+DROP POLICY IF EXISTS rls_client_app_api ON banking.client;
 CREATE POLICY rls_client_app_api
     ON banking.client
     AS PERMISSIVE
@@ -117,16 +117,16 @@ CREATE POLICY rls_account_branch_select
     );
 
 
-drop policy if exists rls_beneficiary_app_api on banking.beneficiary;
-create policy rls_beneficiary_app_api
-    on banking.beneficiary
-    as permissive
-    for all
-    to role_app_api
-    using (
+DROP POLICY IF EXISTS rls_beneficiary_app_api on banking.beneficiary;
+CREATE POLICY rls_beneficiary_app_api
+    ON banking.beneficiary
+    AS PERMISSIVE
+    FOR ALL
+    TO role_app_api
+    USING (
         client_id = CASE WHEN btrim(COALESCE(current_setting('app.current_client_id', true), '')) ~ '^[0-9]+$' THEN btrim(current_setting('app.current_client_id', true))::BIGINT END
     )
-    with check (
+    WITH CHECK (
         client_id = CASE WHEN btrim(COALESCE(current_setting('app.current_client_id', true), '')) ~ '^[0-9]+$' THEN btrim(current_setting('app.current_client_id', true))::BIGINT END
     );
 
@@ -205,7 +205,7 @@ CREATE POLICY rls_transaction_branch_select
     );
 
 
--- branch staff card read policy is added in 06_masked_views.sql
+-- Script 06 installs the card policy alongside the masked view.
 DROP POLICY IF EXISTS rls_card_app_api ON banking.card;
 CREATE POLICY rls_card_app_api
     ON banking.card
@@ -294,14 +294,14 @@ CREATE POLICY rls_kyc_document_branch_update
     );
 
 
--- TODO: revisit directory_lookup scope once org chart service moves out
-drop policy if exists rls_employee_app_api_select on banking.employee;
-create policy rls_employee_app_api_select
-    on banking.employee
-    as permissive
-    for select
-    to role_app_api
-    using (
+-- The directory lookup is a separate read scope from ordinary branch access.
+DROP POLICY IF EXISTS rls_employee_app_api_select on banking.employee;
+CREATE POLICY rls_employee_app_api_select
+    ON banking.employee
+    AS PERMISSIVE
+    FOR SELECT
+    TO role_app_api
+    USING (
         agency_id = CASE WHEN btrim(COALESCE(current_setting('app.current_agency_id', true), '')) ~ '^[0-9]+$' THEN btrim(current_setting('app.current_agency_id', true))::BIGINT END
         OR (
             NULLIF(current_setting('app.access_scope', true), '') = 'directory_lookup'
@@ -313,7 +313,6 @@ create policy rls_employee_app_api_select
     );
 
 
--- iam policies
 DROP POLICY IF EXISTS rls_app_user_iam_auth ON iam.app_user;
 CREATE POLICY rls_app_user_iam_auth
     ON iam.app_user
@@ -329,7 +328,8 @@ CREATE POLICY rls_app_user_iam_auth
         OR actor_id = CASE WHEN btrim(COALESCE(current_setting('app.current_actor_id', true), '')) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN btrim(current_setting('app.current_actor_id', true))::UUID END
     );
 
--- needed during login before we know user_id; read-only
+-- Login needs a lookup before the service knows the user ID. T30 checks
+-- that the lookup flag alone grants no write access.
 DROP POLICY IF EXISTS rls_app_user_iam_auth_lookup ON iam.app_user;
 CREATE POLICY rls_app_user_iam_auth_lookup
     ON iam.app_user

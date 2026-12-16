@@ -1,7 +1,6 @@
--- 06_masked_views.sql - masking helpers + branch/soc views (PG 15+)
--- banking views + audit feeds use security_invoker=true so caller RLS still applies.
--- v_soc_iam_security_posture intentionally omits security_invoker so svc_soc can read
--- posture metrics without touching iam.app_user directly (relies on postgres view owner)
+-- Branch views and the audit feeds use the caller's privileges and row policies.
+-- The IAM posture view is the exception. Its owner reads the underlying table
+-- so the SOC role can see the projection without direct access to IAM.
 
 CREATE OR REPLACE FUNCTION banking.fn_mask_email(p_email TEXT)
 RETURNS TEXT
@@ -95,22 +94,22 @@ BEGIN
 END;
 $$;
 
-revoke all on function banking.fn_mask_email(TEXT) from
+REVOKE ALL ON FUNCTION banking.fn_mask_email(TEXT) FROM
     PUBLIC,
     role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer,
     svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
 
-revoke all on function banking.fn_mask_phone(TEXT) from
+REVOKE ALL ON FUNCTION banking.fn_mask_phone(TEXT) FROM
     PUBLIC,
     role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer,
     svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
 
-revoke all on function banking.fn_mask_account_number(TEXT) from
+REVOKE ALL ON FUNCTION banking.fn_mask_account_number(TEXT) FROM
     PUBLIC,
     role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer,
     svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
 
-revoke all on function banking.fn_mask_card_last4(TEXT) from
+REVOKE ALL ON FUNCTION banking.fn_mask_card_last4(TEXT) FROM
     PUBLIC,
     role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer,
     svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
@@ -276,14 +275,14 @@ REVOKE ALL ON audit.v_soc_iam_security_posture FROM
     role_app_api, role_iam_auth, role_branch_staff, role_soc_readonly, role_audit_writer,
     svc_api, svc_iam, svc_branch, svc_soc, svc_audit;
 
-grant select on
+GRANT SELECT ON
     banking.v_branch_client_masked,
     banking.v_branch_account_masked,
     banking.v_branch_card_masked
-to role_branch_staff, role_app_api;
+TO role_branch_staff, role_app_api;
 
-grant select on
+GRANT SELECT ON
     audit.v_soc_audit_feed,
     audit.v_soc_incidents_masked,
     audit.v_soc_iam_security_posture
-to role_soc_readonly;
+TO role_soc_readonly;

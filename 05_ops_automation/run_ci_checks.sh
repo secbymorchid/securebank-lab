@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
-# =============================================================================
-# SecureBank Lab — CI Static, Syntax & Dry-Run Verification
-# =============================================================================
-# Usage : ./05_ops_automation/run_ci_checks.sh [--with-db] [--dry-run] [--help]
-#
-# Compliance & GRC Mapping:
-#   - ISO/IEC 27001:2022 : A.8.29 (Security testing in dev & acceptance)
-#   - PCI-DSS v4.0       : Req. 6.3 / Req. 11 (Automated security checks)
-#   - RGPD (EU 2016/679) : Art. 32(1)(d) (Regular control testing)
-#   - Moroccan Law 09-08 : Art. 23 (Verification of security controls)
-# =============================================================================
+# Check shell syntax, Python compilation and CLI previews.
+# Only --with-db runs the SQL deployment. Use an isolated lab database.
 
 set -euo pipefail
 IFS=$'\n\t'

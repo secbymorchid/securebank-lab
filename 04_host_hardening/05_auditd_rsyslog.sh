@@ -1,22 +1,6 @@
 #!/usr/bin/env bash
-# =============================================================================
-# SecureBank Lab — Auditd & TLS SIEM Log Forwarding
-# =============================================================================
-# Target OS : Ubuntu Server 22.04 / 24.04 LTS
-# Usage     : sudo ./05_auditd_rsyslog.sh [--dry-run] [--help]
-#
-# Compliance & GRC Mapping:
-#   - ISO/IEC 27001:2022 : A.8.15 (Logging — identity, privilege, config watches)
-#                          A.5.28 (Collection of evidence — central SIEM spool)
-#   - PCI-DSS v4.0       : Req. 10.2 (Audit logs for privileged & config events)
-#                          Req. 10.3 (Protect & offload audit logs over TLS)
-#   - RGPD (EU 2016/679) : Art. 32  (Security of processing)
-#   - Moroccan Law 09-08 : Art. 23  (Security & confidentiality of personal data)
-#
-# Parameterized SIEM Variables (override via environment; zero prod IPs):
-#   SIEM_HOST     (default: siem.internal.local)
-#   SIEM_TLS_PORT (default: 6514)
-# =============================================================================
+# Watch changes to account and service configuration and forward logs over TLS.
+# Check the receiver separately to confirm delivery.
 
 set -euo pipefail
 IFS=$'\n\t'

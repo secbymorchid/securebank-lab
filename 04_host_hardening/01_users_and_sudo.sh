@@ -1,27 +1,6 @@
 #!/usr/bin/env bash
-# =============================================================================
-# SecureBank Lab — Linux Users, Least-Privilege Groups & Sudo
-# =============================================================================
-# Target OS : Ubuntu Server 22.04 / 24.04 LTS
-# Usage     : sudo ./01_users_and_sudo.sh [--dry-run] [--help]
-#
-# Compliance & GRC Mapping:
-#   - ISO/IEC 27001:2022 : A.5.15 (Access control)
-#                          A.8.2  (Privileged access rights)
-#                          A.8.5  (Secure authentication)
-#   - PCI-DSS v4.0       : Req. 7.2 (Access restricted to least privilege)
-#                          Req. 8.2 (Unique user IDs & lifecycle management)
-#                          Req. 8.3 (Strong authentication & password quality)
-#   - RGPD (EU 2016/679) : Art. 32  (Security of processing — OS access control)
-#   - Moroccan Law 09-08 : Art. 23  (Security & confidentiality of personal data)
-#
-# Security Guarantees:
-#   - Zero hardcoded passwords or SSH public/private keys.
-#   - Idempotent group/user provisioning with locked initial passwords (`passwd -l`).
-#   - Atomic `visudo -cf` validation before installing `/etc/sudoers.d/99-securebank`.
-#   - Full sudo session I/O logging (`log_input`, `log_output`, `use_pty`) and
-#     zero `NOPASSWD: ALL` rules.
-# =============================================================================
+# Create the Ubuntu lab accounts and validate sudoers before installing it.
+# Newly created accounts start locked. Provision access separately.
 
 set -euo pipefail
 IFS=$'\n\t'
@@ -99,9 +78,6 @@ require_root() {
     fi
 }
 
-# -----------------------------------------------------------------------------
-# 1. Role-Separated Groups & Accounts (Idempotent)
-# -----------------------------------------------------------------------------
 ensure_groups() {
     local -a groups=(sb_ssh_users sb_admins sb_dbas sb_soc)
     local grp
@@ -145,9 +121,6 @@ provision_accounts() {
     ensure_user "sb_soc"   "sb_soc"    "sb_ssh_users"
 }
 
-# -----------------------------------------------------------------------------
-# 2. Lock Root & Enforce Password Aging / Quality / Umask Policies
-# -----------------------------------------------------------------------------
 set_login_def() {
     local key="$1"
     local val="$2"
@@ -209,9 +182,6 @@ EOF
     run_cmd install -m 0644 -o root -g root "${tmp_pwq}" /etc/security/pwquality.conf.d/99-securebank.conf
 }
 
-# -----------------------------------------------------------------------------
-# 3. Atomic, visudo-Validated /etc/sudoers.d/99-securebank & Audit Log
-# -----------------------------------------------------------------------------
 configure_sudoers() {
     local tmp_sudoers
     local visudo_bin=""
@@ -222,7 +192,7 @@ configure_sudoers() {
 
     cat <<'EOF' > "${tmp_sudoers}"
 # Managed by SecureBank Lab (04_host_hardening/01_users_and_sudo.sh)
-# Least-privilege sudoers policy — ZERO NOPASSWD: ALL rules.
+# Require authentication for these sudo rules.
 
 Defaults use_pty
 Defaults logfile="/var/log/sudo.log"
@@ -236,7 +206,7 @@ Defaults secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/b
 # Platform administrators (full authentication + full PTY I/O logging)
 %sb_admins ALL=(ALL:ALL) ALL
 
-# Learned this from Linux privilege-escalation CTFs: allowing sudo /usr/bin/psql without NOEXEC lets a DBA shell out with \! /bin/bash
+# Limit the DBA account to the listed maintenance commands.
 %sb_dbas ALL=(root) /usr/bin/systemctl status postgresql, /usr/bin/systemctl reload postgresql, /usr/bin/systemctl restart postgresql
 %sb_dbas ALL=(postgres) NOEXEC: /usr/bin/psql
 
