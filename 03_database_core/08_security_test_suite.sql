@@ -430,33 +430,49 @@ BEGIN
         format('own_cnt1=%s, upd_other0=%s, cross_ins42501=%s', v_priv1, v_priv2, v_priv3)
     );
 
-    -- T09: Compare an empty context with the first branch's one client and one account.
-    PERFORM set_config('app.current_agency_id', '', true);
-    PERFORM set_config('app.current_client_id', '', true);
-    PERFORM set_config('app.access_scope', '', true);
-    SET LOCAL ROLE svc_branch;
-    SELECT count(*) INTO v_cnt FROM banking.client;
-    v_priv1 := (v_cnt = 0);
-    PERFORM set_config('app.current_agency_id', v_ctx.agency1_id::TEXT, true);
-    SELECT count(*) INTO v_cnt FROM banking.account;
-    v_priv2 := (v_cnt = 1);
-    SELECT count(*) INTO v_cnt FROM banking.client;
-    v_priv3 := (v_cnt = 1);
-    RESET ROLE;
+    -- T09: Both fixtures contain one client and one account. Check their IDs
+    -- as well as the counts so a swapped result cannot pass.
+    DECLARE
+        empty_clients BIGINT;
+        clients_a     BIGINT[];
+        accounts_a    BIGINT[];
+        clients_b     BIGINT[];
+        accounts_b    BIGINT[];
+        unset_users   BIGINT;
+    BEGIN
+        PERFORM set_config('app.current_agency_id', '', true);
+        PERFORM set_config('app.current_client_id', '', true);
+        PERFORM set_config('app.access_scope', '', true);
+        SET LOCAL ROLE svc_branch;
+        SELECT count(*) INTO empty_clients FROM banking.client;
 
-    PERFORM set_config('app.current_user_id', '', true);
-    PERFORM set_config('app.current_actor_id', '', true);
-    PERFORM set_config('app.auth_lookup', '', true);
-    SET LOCAL ROLE svc_iam;
-    SELECT count(*) INTO v_cnt FROM iam.app_user;
-    v_priv4 := (v_cnt = 0);
-    RESET ROLE;
-    PERFORM pg_temp.record_test(
-        'T09', '3.3 RLS',
-        'svc_branch agency isolation & svc_iam unset-GUC fail-closed',
-        v_priv1 AND v_priv2 AND v_priv3 AND v_priv4,
-        format('br_unset0=%s, br_ag1_ac=%s, br_ag1_cl=%s, iam_unset0=%s', v_priv1, v_priv2, v_priv3, v_priv4)
-    );
+        PERFORM set_config('app.current_agency_id', v_ctx.agency1_id::TEXT, true);
+        SELECT ARRAY(SELECT client_id FROM banking.client) INTO clients_a;
+        SELECT ARRAY(SELECT account_id FROM banking.account) INTO accounts_a;
+
+        PERFORM set_config('app.current_agency_id', v_ctx.agency2_id::TEXT, true);
+        SELECT ARRAY(SELECT client_id FROM banking.client) INTO clients_b;
+        SELECT ARRAY(SELECT account_id FROM banking.account) INTO accounts_b;
+        RESET ROLE;
+        PERFORM set_config('app.current_agency_id', '', true);
+
+        PERFORM set_config('app.current_user_id', '', true);
+        PERFORM set_config('app.current_actor_id', '', true);
+        PERFORM set_config('app.auth_lookup', '', true);
+        SET LOCAL ROLE svc_iam;
+        SELECT count(*) INTO unset_users FROM iam.app_user;
+        RESET ROLE;
+
+        PERFORM pg_temp.record_test(
+            'T09', '3.3 RLS',
+            'Branch reads match each supplied agency. Empty branch and IAM contexts hide records.',
+            empty_clients = 0 AND unset_users = 0
+                AND clients_a = ARRAY[v_ctx.client1_id] AND accounts_a = ARRAY[v_ctx.account1_id]
+                AND clients_b = ARRAY[v_ctx.client2_id] AND accounts_b = ARRAY[v_ctx.account2_id],
+            format('empty_clients=%s, A clients=%s accounts=%s, B clients=%s accounts=%s, unset_users=%s',
+                   empty_clients, clients_a, accounts_a, clients_b, accounts_b, unset_users)
+        );
+    END;
 
     -- T10: PII scrubbing on audited update
     PERFORM set_config('app.current_client_id', v_ctx.client1_id::TEXT, true);

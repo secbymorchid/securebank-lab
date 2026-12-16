@@ -12,7 +12,7 @@ The lab uses synthetic data. The access reviews, sign-offs and incident tickets 
 
 1. Start with [the branch policy](03_database_core/03_rls_isolation.sql). It checks the branch attached to the transaction. Ten tables across two schemas use row-level security.
 2. Read [the branch views](03_database_core/06_masked_views.sql). They use the caller's permissions and mask fields such as the account number.
-3. Look for T09, T19 and T26 in [the SQL tests](03_database_core/08_security_test_suite.sql). The test data has two branches. A branch query with an empty ID returns no clients. Selecting the first branch returns one client and one account. T19 checks the masked values, and T26 covers malformed input.
+3. Look for T09, T19 and T26 in [the SQL tests](03_database_core/08_security_test_suite.sql). T09 uses one service role for two synthetic branches. An empty branch ID returns no clients. Each valid ID returns exactly the client and account seeded for that branch. A count alone could miss an exchange of the two clients. T19 checks the masked values, and T26 covers malformed input.
 4. Compare the results with the simulated review above. For a real transfer, I'd also ask for the approved change, its effective date and confirmation that the old branch is no longer accessible.
 
 ## Try it locally
@@ -57,7 +57,9 @@ The [Ubuntu scripts](04_host_hardening/) change accounts, SSH, firewall rules an
 
 The diagrams include a web application, FastAPI, a reverse proxy, Vault and a SIEM. The repository doesn't deploy those services. The [key helper](07_app_services/vault_session_helper.py) reads environment variables and previews a parameterized query.
 
-The application supplies the identity context and the audit key. A compromised application can supply a different context within its role's permissions. A database superuser can override controls. The HMAC chain can detect changes to retained entries, but a local checkpoint alone cannot establish that the latest entries are still present. An independent copy of the expected chain tip would make that comparison possible.
+The branch role trusts the branch ID supplied for the transaction. A caller able to issue arbitrary SQL as that role can select another branch's scope. The policy has no independent staff assignment to compare against. In a deployed system, a trusted service would need to derive the branch from an authenticated employee's current assignment and restrict direct database access.
+
+The application also supplies the audit key. A database superuser can override controls. The HMAC chain can detect changes to retained entries, but a local checkpoint alone cannot establish that the latest entries are still present. An independent copy of the expected chain tip would make that comparison possible.
 
 See the [threat analysis](06_grc_compliance/stride_threat_analysis.md) and [response runbooks](06_grc_compliance/ir_and_key_rotation_runbook.md) for the assumptions behind these cases. The framework mappings describe this lab's design. They do not establish regulatory compliance.
 
