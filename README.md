@@ -8,6 +8,8 @@ I built this lab to see how much of that question PostgreSQL can answer. A row p
 
 The lab uses synthetic data. The access reviews, sign-offs and incident tickets are examples. I built the database controls, Ubuntu scripts and command-line clients as an engineering project in the MGSI program at ENSA Oujda.
 
+[Read the six-page case study](docs/case-study/SecureBank-Lab.pdf) · [Review the test results and LaTeX source](docs/case-study/)
+
 ## Follow one control through the lab
 
 1. Start with [the branch policy](03_database_core/03_rls_isolation.sql). It checks the branch attached to the transaction. Ten tables across two schemas use row-level security.

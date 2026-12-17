@@ -1,0 +1,211 @@
+% Compile main.tex with XeLaTeX (twice) or Tectonic. Keep figures.tex beside this file.
+\documentclass[11pt]{article}
+\usepackage[paperwidth=180mm,paperheight=250mm,left=17mm,right=17mm,top=18.5mm,bottom=18mm,headheight=24pt,headsep=10pt,footskip=24pt]{geometry}
+\usepackage{fontspec,graphicx,xcolor,booktabs,array,tabularx,fancyhdr}
+\usepackage[unicode,bookmarksopen]{hyperref}
+\setmainfont{texgyrepagella}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\setsansfont{texgyreheros}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\setmonofont{lmmono10-regular.otf}[Scale=0.97]
+\definecolor{Ink}{HTML}{142F44}
+\definecolor{Text}{HTML}{1E2E39}
+\definecolor{Muted}{HTML}{41596A}
+\definecolor{Pine}{HTML}{006661}
+\definecolor{Line}{HTML}{B5C7CB}
+\hypersetup{colorlinks=true,linkcolor=Pine,urlcolor=Pine,citecolor=Pine,
+ pdftitle={SecureBank Lab | Testing access controls and audit integrity in PostgreSQL},
+ pdfauthor={Moad Morchid},pdfsubject={Technical case study of a simulated banking environment},
+ pdfkeywords={PostgreSQL 15, risk management, controls assessment, ISO/IEC 27001, row-level security, audit logs}}
+\newcommand{\rev}{70fba6d27d7f392a7f613b8d4e26ee3868e157ca}
+\newcommand{\base}{https://github.com/secbymorchid/securebank-lab}
+\newcommand{\run}{\base/actions/runs/49952532908}
+\newcommand{\filelink}[2]{\href{\base/blob/\rev/#1}{#2}}
+\newcommand{\sqltest}[1]{\filelink{03_database_core/08_security_test_suite.sql}{#1}}
+\newcommand{\caseat}[2]{\filelink{03_database_core/08_security_test_suite.sql\#L#1}{#2}}
+\newcommand{\pg}[2]{\href{https://www.postgresql.org/docs/15/#1.html}{#2}}
+\newcommand{\markref}[1]{\mbox{\sffamily\fontsize{8.2}{9}\selectfont\color{Pine}\hyperlink{ref#1}{[#1]}}}
+\newcommand{\rubrictext}[1]{{\sffamily\bfseries\fontsize{8.5}{10}\selectfont\addfontfeature{LetterSpace=7}\color{Pine}#1}}
+\newcommand{\folio}{\sffamily\fontsize{8.6}{10.3}\selectfont\color{Muted}}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\rubrictext{SECUREBANK LAB}}
+\fancyhead[R]{\folio Technical case study\quad / \quad December 2026}
+\fancyfoot[L]{\folio Moad Morchid\quad / \quad ENSA Oujda}
+\fancyfoot[R]{\folio\textbf{\color{Ink}\thepage}\,\enspace / \enspace\pageref*{lastpage}}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{Line}\leaders\hrule height .5pt\hfill}}
+\renewcommand{\footrulewidth}{0pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5.3pt}
+\setlength{\emergencystretch}{1.4em}
+\hyphenpenalty=1800
+\doublehyphendemerits=10000
+\widowpenalty=10000\clubpenalty=10000
+\raggedbottom
+\newcommand{\secnum}[2]{\par\pdfbookmark[1]{#1. #2}{sec#1}%
+{\fontsize{18.7}{22}\selectfont\bfseries\color{Ink}\textcolor{Pine}{#1}\hspace{.52em}#2\par}\vspace{1.3pt}}
+\newcommand{\subhead}[1]{\par\addvspace{9pt}{\sffamily\bfseries\fontsize{11.4}{13.8}\selectfont\color{Ink}#1\par}\vspace{-2.2pt}}
+\newcommand{\legend}[2]{\par\begingroup\raggedright\sffamily\fontsize{9.1}{12.3}\selectfont\color{Muted}
+\textbf{\textcolor{Pine}{#1}}\hspace{.65em}#2\par\endgroup}
+\newcommand{\shortline}{\par\vspace{3pt}\noindent{\color{Line}\rule{\linewidth}{.5pt}}\par\vspace{-2pt}}
+\newcommand{\entry}[2]{\par\noindent\hangindent=24pt\hangafter=1\makebox[24pt][l]{\hypertarget{ref#1}{\textcolor{Pine}{\bfseries[#1]}}}#2\par}
+\newcommand{\notehead}[1]{{\sffamily\bfseries\color{Ink}#1}\enspace}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\input{figures.tex}
+\begin{document}
+\fontsize{11}{14.6}\selectfont\color{Text}
+% 1. First page
+\vspace*{6pt}
+\pdfbookmark[0]{SecureBank Lab}{title}
+{\bfseries\fontsize{26}{29.6}\selectfont\color{Ink}Testing access controls and\\audit integrity in PostgreSQL\par}
+\vspace{1pt}
+{\itshape\fontsize{14.2}{17}\selectfont\color{Pine}A case study of a simulated banking system\par}
+\vspace{7pt}
+{\sffamily\color{Ink}\fontsize{11.2}{14.4}\selectfont\textbf{Moad Morchid}\par}
+\vspace{-3.7pt}
+{\sffamily\fontsize{9.5}{12.5}\selectfont\color{Muted}Management et Gouvernance des Systèmes d'Information (MGSI)\\
+École Nationale des Sciences Appliquées d'Oujda, Morocco\par}
+\shortline
+\rubrictext{ABSTRACT}\par\vspace{-2pt}
+What does a passing access test tell an auditor about the person reading a customer record? This study examines branch access and audit integrity in SecureBank Lab, a simulated banking system. All 31 SQL tests passed on two successive PostgreSQL~15 deployments. With an empty branch ID, the branch role saw no clients. With a valid ID, it saw one client and one account. Changing only the branch ID returned the other branch's client and account under the same role. The policy trusts the supplied ID. A constructed quarterly review illustrates how an adviser could retain access to a former branch. In a separate test, the audit verifier located the altered entry on both runs. An auditor would also need the approved staff assignment and an independently retained record of the latest audit entry.
+
+{\sffamily\fontsize{9.3}{12.2}\selectfont\color{Muted}\textbf{Keywords}\enspace IT audit, row-level security, access governance, tamper-evident logging\par}
+\vspace{9pt}
+\secnum{1}{Introduction}
+Two database transactions read the same audit entry. Each expects to write the next one. In an early version of SecureBank Lab, both chose position 14. A log could contain both events and still give a reviewer an inconsistent history.
+
+A similar problem arises when reviewing access. The database may return exactly one customer, as expected, even when a staff member should have lost access to that customer's branch. Counting rows cannot settle either question.
+
+\textit{Which claims about access and audit integrity can a reviewer substantiate from a successful database test run?}
+
+The two cases below compare an observed result with the evidence needed to interpret it. The first follows a branch query. The second traces the order of audit entries and asks what changes a verifier can detect.
+\vfill
+{\sffamily\fontsize{9.2}{11.7}\selectfont\textbf{\color{Ink}Research materials}\quad\href{\base}{github.com/secbymorchid/securebank-lab}\par}
+\newpage
+% 2. Scope and method
+\secnum{2}{Study design and system boundary}
+\subhead{2.1\quad Case selection and prior work}
+I built SecureBank Lab and assessed its controls using synthetic records. This study reports my own evaluation. I selected two risks from the project's register~\markref{1}. RSK-01 covers access across branches or clients. RSK-03 covers changes to the audit history.
+
+For access, the principle of least privilege raises a practical question about who determines a user's scope~\markref{2}. For logging, Schneier and Kelsey ask what evidence survives compromise of the logging system~\markref{3}. Here, the same database stores the events and computes their authentication codes.
+
+\subhead{2.2\quad Implementation under review}
+Five service accounts have separate permissions. Ten tables enforce row-level security. An application supplies a branch ID in a transaction-local setting. The policy uses that value to match clients to accounts. The branch views apply the caller's permissions and mask selected fields~\markref{4}.
+
+\vspace{5pt}
+\noindent\scopefigure\par
+\legend{Figure 1.}{Three inputs to the same branch role in T09. Each branch has one distinct customer. The test compares the actual client and account IDs with the expected records.}
+
+\subhead{2.3\quad Assessment procedure}
+Following NIST's distinction between examining records and testing controls~\markref{5}, I reviewed the policies and ran the deployment twice on a fresh PostgreSQL~15 instance in GitHub Actions. Each pass begins with an empty audit log. The suite creates fixtures and keys, evaluates 31 tests, then rolls back the test data. The installed schema remains for the next pass.
+
+I repeated both passes locally with PGlite~0.6.3, an in-memory build of PostgreSQL~19.0. The \href{\base/blob/main/docs/case-study/replay-results.json}{saved results} include the IDs returned by the branch test and the audit verifier. The fictional access review was a separate exercise.
+\newpage
+% 3. Results
+\secnum{3}{Results of the control tests}
+Both deployments of \href{\base/tree/\rev}{revision \texttt{70fba6d}} passed all 31 tests in \href{\run}{GitHub Actions run~17} on 17~December~2026~\markref{6}. The two local passes produced the same outcomes. Table~1 counts each test once, including T12 under audit triggers because it checks that a checkpoint resists modification.
+
+\vspace{3pt}
+\legend{Table 1.}{Database tests by domain. The identifiers link to the versioned SQL suite.}
+{\sffamily\fontsize{10}{12}\selectfont\renewcommand{\arraystretch}{1.42}\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}L{94pt}L{79pt}rY@{}}
+\toprule
+\textbf{Domain} & \textbf{Test IDs} & \textbf{Count} & \textbf{Example condition}\\
+\midrule
+Schema & \caseat{231}{T01--02} & 2 & Reject a negative balance.\\
+Role privileges & \caseat{274}{T03--06, 27} & 5 & Deny access to salary data.\\
+Row policies & \caseat{380}{T07--09, 26, 30} & 5 & Restrict cross-client updates.\\
+Audit triggers & \caseat{477}{T10--12, 29, 31} & 5 & Redact a beneficiary's name.\\
+Cryptography & \caseat{568}{T13--17, 28} & 6 & Reject the retired key after rotation.\\
+Views & \caseat{751}{T18--20} & 3 & Mask a card number by role.\\
+Audit chain & \caseat{857}{T21--25} & 5 & Detect an altered event.\\
+\midrule
+\textbf{Total} & \textbf{T01--T31} & \textbf{31} & \textbf{Seven test domains}\\
+\bottomrule
+\end{tabularx}\par}
+\vspace{4pt}
+\subhead{3.1\quad Which records could branch staff see?}
+In \caseat{433}{T09}, the role stayed the same across three reads. An empty ID returned zero clients. Each valid branch ID returned one client and one account. On the second local pass, branch A returned client~5 and account~7. Branch B returned client~6 and account~8. A count alone would miss a swap between branches. A nonnumeric branch ID yielded zero accounts in T26.
+
+\textbf{The database trusts the branch ID.} A caller who can issue arbitrary SQL as the branch role can choose another branch's ID and read its clients. The policy has no independent record of the employee's assignment. A trusted service must derive the branch from the authenticated employee's current permissions and restrict direct SQL access.
+
+T19 checked masking separately. The card view showed the last four digits. PostgreSQL denied direct access to the encrypted card column.
+
+\subhead{3.2\quad Encryption and key rotation}
+T16 re-encrypted a test identity number and a multifactor authentication secret under new keys. The new keys recovered both values. Decryption with either old key failed. A reviewer would still need key custody records to confirm when the old keys were retired.
+\newpage
+% 4. Log integrity
+\secnum{4}{Integrity of the audit history}
+\subhead{4.1\quad Recording a change}
+Triggers on twelve tables record changes. Before writing an entry, the logging function redacts selected fields. T31 checked that a new beneficiary's name was absent from the recorded values. Event times and record IDs remain available for investigation.
+
+Each entry carries a sequence number and the previous authentication code. A trigger computes a keyed hash (HMAC-SHA256) over the link and the current event, including the time in UTC~\markref{1}~\markref{7}. The verifier recomputes the codes in order. A process that holds the key can also produce valid codes.
+
+\subhead{4.2\quad Two writers, one sequence}
+An earlier \filelink{scratchpad/hmac_chain_race_notes.txt}{two-session trace} shows a client update and a login arriving together. Each writer saw position~13 as the latest committed entry. Both chose~14. The verifier expected~15 at the second occurrence of~14. Adding a uniqueness constraint exposed the collision but still caused one write to fail.
+
+The revised trigger takes a transaction-level advisory lock before reading the latest entry. Writer B waits for A to finish. If A commits, B sees position 14 and chooses 15~\markref{4}. The trade-off is the time B spends waiting.
+
+\vspace{4pt}
+\noindent\orderfigure\par
+\legend{Figure 2.}{A reconstructs the recorded failure. B shows the expected order under the revised trigger when both writers commit. The rerun did not measure concurrent throughput.}
+
+\subhead{4.3\quad What verification detected}
+\caseat{906}{T24} altered one action. The verifier located the altered entry on both local passes, log ID~3 on the first and ID~21 on the second. It also rejected a wrong key. T23 recorded a local checkpoint. A verifier could still accept a shortened history if recent entries vanished after that checkpoint. A separately retained record of the latest position and code would allow an independent comparison.
+\newpage
+% 5. Governance implications
+\secnum{5}{Interpreting the audit evidence}
+Table~2 follows the project's \filelink{06_grc_compliance/iso27001_soa_and_itgc_raci.md}{Statement of Applicability} for ISO/IEC~27001:2022~\markref{1}~\markref{8}. The last column lists records an auditor could request to assess how each control operated over time.
+
+\vspace{3pt}
+\legend{Table 2.}{Evidence available in the lab and records to request during an audit.}
+{\sffamily\fontsize{10}{12.15}\selectfont\renewcommand{\arraystretch}{1.22}\setlength{\tabcolsep}{5.5pt}
+\begin{tabularx}{\linewidth}{@{}L{83pt}YY@{}}
+\toprule
+\textbf{Control area} & \textbf{Evidence in the lab} & \textbf{Further evidence to request}\\
+\midrule
+\textbf{Access rights}\newline A.5.18 & A fictional transfer and departure illustrate stale access. & Dated transfers and exits, approval records and proof that access changed.\\\addlinespace[7pt]
+\textbf{Data access}\newline A.8.3 & T09 and T19 restrict the visibility of records for the supplied branch. & A trace from an authenticated staff identity to its current branch assignment.\\\addlinespace[7pt]
+\textbf{Logging}\newline A.8.15 & T24 locates a change to an existing entry. T23 records a checkpoint. & Independently retained checkpoints and evidence that reviewers reconcile them.\\\addlinespace[7pt]
+\textbf{Backup}\newline A.8.13 & The drill restores a temporary copy. The SQL suite runs on the source. & Checks on the restored copy, elapsed time and any data loss.\\
+\bottomrule
+\end{tabularx}\par}
+\vspace{4pt}
+\subhead{5.1\quad The branch transfer revisited}
+I constructed an eight-account review in which an adviser moves from Rabat to Tangier but keeps both assignments. The ticket and sign-off are fictional. The example illustrates a review procedure and supplies no estimate of how often an employer misses a transfer.
+
+The reviewer would compare the effective transfer date with the approved assignment, check when access to Rabat ended and ask for a subsequent denied read. T09 cannot provide that evidence. The SQL tests use a separate pair of branches, Rabat and Casablanca.
+
+\subhead{5.2\quad What remains after redaction?}
+Moroccan Law~09-08, Article~3, and, where applicable, GDPR Article~5 raise questions about data minimisation and retention~\markref{9}~\markref{10}. T31 covers a name in one audit entry. A timestamp and a record ID may still let a reviewer link that event to a person.
+
+For the transfer case, an auditor could ask which identifiers the investigation needs, who can link them to the adviser and when each copy expires. That review would include exports and backups. A successful redaction test alone cannot establish compliance.
+\newpage
+% 6. Limits, conclusion and references
+\secnum{6}{Limitations and conclusion}
+\subhead{6.1\quad Limits of the evidence}
+Both environments used the same fixtures and assertions. A missing case would go untested on both versions. I chose the test cases and evaluated my own implementation. The suite uses one connection, so the reruns cannot measure the effect of concurrent writes.
+
+The lab has no live staff directory, independent key custodian or external checkpoint store. A useful follow-up would replay a transfer through an identity service and measure the time between the effective transfer and loss of access to the former branch.
+
+\subhead{6.2\quad Conclusion}
+The same role returned the correct client for either supplied branch. The log verifier found the altered event on both passes. To decide whether access was appropriate and the history complete, a reviewer still needs an approved staff assignment and an independent record of the latest audit entry.
+
+\vspace{3pt}
+\legend{Reproducibility.}{See the \href{\base/tree/\rev}{tested revision}, \sqltest{test definitions}, \href{\run}{CI run} and \href{\base/tree/main/docs/case-study}{companion files for Table~1 and the local runs}. The \filelink{06_grc_compliance/sample_audit_evidence_pack.md}{fictional access review} is separate from the test data.}
+\vspace{7pt}
+\pdfbookmark[1]{References}{references}
+{\bfseries\color{Ink}\fontsize{15.1}{18}\selectfont References\par}
+\begingroup
+\fontsize{9.3}{11.65}\selectfont\raggedright\setlength{\parskip}{4.0pt}
+\entry{1}{M. Morchid. \href{\base/tree/\rev}{\textit{SecureBank Lab}}. Source code, test suite and governance records. GitHub, revision \texttt{70fba6d}, 16 December 2026.}
+\entry{2}{J. H. Saltzer and M. D. Schroeder. \href{https://doi.org/10.1109/PROC.1975.9939}{The protection of information in computer systems}. \textit{Proceedings of the IEEE}, 63(9), 1278--1308, 1975.}
+\entry{3}{B. Schneier and J. Kelsey. \href{https://doi.org/10.1145/317087.317089}{Secure audit logs to support computer forensics}. \textit{ACM Transactions on Information and System Security}, 2(2), 159--176, 1999.}
+\entry{4}{PostgreSQL Global Development Group. \textit{PostgreSQL 15 documentation}. \pg{ddl-rowsecurity}{Row security policies}, \pg{sql-createview}{CREATE VIEW}, \pg{sql-set}{SET} and \pg{explicit-locking}{explicit locking, section 13.3.5}.}
+\entry{5}{Joint Task Force. \href{https://doi.org/10.6028/NIST.SP.800-53Ar5}{\textit{Assessing Security and Privacy Controls in Information Systems and Organizations}}. NIST Special Publication 800-53A, Revision 5, 2022.}
+\entry{6}{M. Morchid. \href{\run}{SecureBank CI, workflow run 17}. PostgreSQL 15 deployment and Ubuntu 24.04 checks, revision \texttt{70fba6d}, 17 December 2026.}
+\entry{7}{H. Krawczyk, M. Bellare and R. Canetti. \href{https://www.rfc-editor.org/rfc/rfc2104.html}{HMAC: Keyed-Hashing for Message Authentication}. RFC 2104, 1997.}
+\entry{8}{ISO and IEC. \href{https://www.iso.org/standard/27001}{\textit{ISO/IEC 27001:2022}}. Information security management systems, requirements and Annex A, 2022.}
+\entry{9}{Kingdom of Morocco. \href{https://www.cndp.ma/wp-content/uploads/2023/11/Loi-09-08-Fr.pdf\#page=5}{Law 09-08 on the protection of personal data}, Article 3(1)(c) and (e), 2009.}
+\entry{10}{European Parliament and Council. \href{https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng/}{Regulation (EU) 2016/679}, Article 5(1)(c) and (e), 2016.}
+\endgroup
+\label{lastpage}
+\end{document}

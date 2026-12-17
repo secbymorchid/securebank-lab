@@ -1,0 +1,91 @@
+{
+  "server_version": "19.0",
+  "passes": [
+    {
+      "pass": 1,
+      "passed": [
+        "T01",
+        "T02",
+        "T03",
+        "T04",
+        "T05",
+        "T06",
+        "T07",
+        "T08",
+        "T09",
+        "T10",
+        "T11",
+        "T12",
+        "T13",
+        "T14",
+        "T15",
+        "T16",
+        "T17",
+        "T18",
+        "T19",
+        "T20",
+        "T21",
+        "T22",
+        "T23",
+        "T24",
+        "T25",
+        "T26",
+        "T27",
+        "T28",
+        "T29",
+        "T30",
+        "T31"
+      ],
+      "details": {
+        "T09": "empty_clients=0, A clients={1} accounts={1}, B clients={2} accounts={2}, unset_users=0",
+        "T19": "unset0=t, masked_ok=t, card_col42501=t",
+        "T24": "tamper_valid=f, broken_id=3, expected_id=3, wrong_valid=f",
+        "T26": "api_bad=t, branch_bad=t, iam_bad=t",
+        "T31": "ben_id=2, name=[REDACTED]"
+      }
+    },
+    {
+      "pass": 2,
+      "passed": [
+        "T01",
+        "T02",
+        "T03",
+        "T04",
+        "T05",
+        "T06",
+        "T07",
+        "T08",
+        "T09",
+        "T10",
+        "T11",
+        "T12",
+        "T13",
+        "T14",
+        "T15",
+        "T16",
+        "T17",
+        "T18",
+        "T19",
+        "T20",
+        "T21",
+        "T22",
+        "T23",
+        "T24",
+        "T25",
+        "T26",
+        "T27",
+        "T28",
+        "T29",
+        "T30",
+        "T31"
+      ],
+      "details": {
+        "T09": "empty_clients=0, A clients={5} accounts={7}, B clients={6} accounts={8}, unset_users=0",
+        "T19": "unset0=t, masked_ok=t, card_col42501=t",
+        "T24": "tamper_valid=f, broken_id=21, expected_id=21, wrong_valid=f",
+        "T26": "api_bad=t, branch_bad=t, iam_bad=t",
+        "T31": "ben_id=4, name=[REDACTED]"
+      }
+    }
+  ]
+}

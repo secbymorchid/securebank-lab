@@ -1,0 +1,8 @@
+Domain,Count,Test IDs
+Schema,2,T01 T02
+Role privileges,5,T03 T04 T05 T06 T27
+Row policies,5,T07 T08 T09 T26 T30
+Audit triggers,5,T10 T11 T12 T29 T31
+Cryptography,6,T13 T14 T15 T16 T17 T28
+Views,3,T18 T19 T20
+Audit chain,5,T21 T22 T23 T24 T25

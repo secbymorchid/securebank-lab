@@ -1,0 +1,73 @@
+% All figure text inherits the fonts declared in main.tex.
+\definecolor{Wash}{HTML}{E4F2F0}
+\definecolor{Cloud}{HTML}{EFF3F5}
+\definecolor{Ochre}{HTML}{8E3C22}
+\definecolor{Pale}{HTML}{F9E8DF}
+\newcommand{\figtype}{\sffamily\fontsize{9.6}{11.3}\selectfont\color{Ink}}
+\newcommand{\toplabel}[1]{{\bfseries\fontsize{8.6}{10}\selectfont #1}}
+\newcommand{\smalltype}[1]{{\fontsize{9.1}{11}\selectfont #1}}
+% Draw each arrow with rules. All labels use the document typefaces.
+\newcommand{\fgarrow}[2]{\rotatebox[origin=l]{#1}{%
+  \rule{#2\unitlength}{.7pt}%
+  \makebox[0pt][r]{\rotatebox[origin=r]{28}{\rule{5pt}{.75pt}}}%
+  \makebox[0pt][r]{\rotatebox[origin=r]{-28}{\rule{5pt}{.75pt}}}}}
+\newcommand{\scopefigure}{%
+\begingroup
+\setlength{\unitlength}{\dimexpr\linewidth/414\relax}%
+\setlength{\fboxsep}{0pt}\figtype%
+\begin{picture}(414,132)
+  \put(0,121){\color{Muted}\toplabel{INPUT TO ONE SERVICE ROLE}}
+  \put(169,121){\color{Pine}\toplabel{ROW POLICY}}
+  \put(304,121){\color{Muted}\toplabel{CLIENTS RETURNED}}
+  \put(0,114){\color{Line}\rule{143\unitlength}{.55pt}}
+  \put(169,114){\color{Pine}\rule{107\unitlength}{.55pt}}
+  \put(304,114){\color{Line}\rule{110\unitlength}{.55pt}}
+  \put(169,31){\color{Wash}\rule{107\unitlength}{76\unitlength}}
+  \put(169,79){\makebox(107,0){\color{Pine}\textbf{Match accounts}}}
+  \put(169,65){\makebox(107,0){\color{Pine}\textbf{to the supplied}}}
+  \put(169,51){\makebox(107,0){\color{Pine}\textbf{branch ID}}}
+  \put(0,89){Empty branch ID}
+  \put(0,64){Branch A}
+  \put(0,39){Branch B}
+  \multiput(128,42)(0,25){3}{\color{Muted}\fgarrow{0}{34}}
+  \multiput(282,42)(0,25){3}{\color{Muted}\fgarrow{0}{16}}
+  \put(304,89){\textbf{None}}
+  \put(304,64){\textbf{Client A only}}
+  \put(304,39){\textbf{Client B only}}
+  \put(0,23){\color{Line}\rule{414\unitlength}{.55pt}}
+  \put(0,7){\smalltype{\textcolor{Ochre}{\textbf{Outside the test}}\quad Who approved the employee's assignment to that branch?}}
+\end{picture}%
+\endgroup}
+\newcommand{\posnode}[5]{\put(#1,#2){\colorbox{#3}{\makebox(37,23){\color{#4}\bfseries #5}}}}
+\newcommand{\orderfigure}{%
+\begingroup
+\setlength{\unitlength}{\dimexpr\linewidth/414\relax}%
+\setlength{\fboxsep}{0pt}\figtype%
+\begin{picture}(414,137)
+  \put(0,127){\color{Ochre}\toplabel{A\quad COMPETING WRITERS}}
+  \put(216,127){\color{Pine}\toplabel{B\quad WRITERS TAKE TURNS}}
+  \put(0,118){\color{Ochre}\rule{197\unitlength}{.55pt}}
+  \put(216,118){\color{Pine}\rule{198\unitlength}{.55pt}}
+  \posnode{0}{61}{Cloud}{Ink}{13}
+  \posnode{92}{83}{Pale}{Ochre}{14}
+  \posnode{92}{39}{Pale}{Ochre}{14}
+  \put(40,72){\color{Ochre}\fgarrow{26.565}{50}}
+  \put(40,72){\color{Ochre}\fgarrow{-26.565}{50}}
+  \put(137,91){\color{Ochre}\textbf{Writer A}}
+  \put(137,47){\color{Ochre}\textbf{Writer B}}
+  \posnode{216}{61}{Cloud}{Ink}{13}
+  \posnode{296}{61}{Wash}{Pine}{14}
+  \posnode{377}{61}{Wash}{Pine}{15}
+  \put(257,72){\color{Pine}\fgarrow{0}{33}}
+  \put(337,72){\color{Pine}\fgarrow{0}{34}}
+  \put(314,94){\makebox(0,0){\color{Pine}\smalltype{\textbf{Writer A}}}}
+  \put(393,94){\makebox(0,0){\color{Pine}\smalltype{\textbf{Writer B}}}}
+  \put(315,45){\makebox(0,0){\color{Muted}\smalltype{B waits for A to commit.}}}
+  \put(0,30){\color{Line}\rule{197\unitlength}{.55pt}}
+  \put(216,30){\color{Line}\rule{198\unitlength}{.55pt}}
+  \put(0,16){Both writers read position 13.}
+  \put(0,3){Each selects position 14.}
+  \put(216,16){Writer B reads position 14 after}
+  \put(216,3){A commits, then selects 15.}
+\end{picture}%
+\endgroup}
